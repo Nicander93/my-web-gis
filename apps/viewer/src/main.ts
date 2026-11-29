@@ -32,8 +32,10 @@ const popupElement = requireElement<HTMLElement>('popup')
 const popupTitle = requireElement<HTMLElement>('popup-title')
 const popupFields = requireElement<HTMLElement>('popup-fields')
 const popupClose = requireElement<HTMLButtonElement>('popup-close')
-const statusElement = requireElement<HTMLElement>('scene-status')
-const showStatus = createSceneStatus(statusElement)
+const statusElement = requireElement<HTMLElement>('scene-status-panel')
+const retry = requireElement<HTMLButtonElement>('retry-scene')
+const showStatus = createSceneStatus(statusElement, requireElement('scene-status'), retry)
+retry.addEventListener('click', () => location.reload())
 
 type MapNode = Extract<SceneNode, { type: 'tile' | 'vector' }>
 type VectorNode = Extract<SceneNode, { type: 'vector' }>
@@ -47,12 +49,22 @@ void start()
 
 async function start(): Promise<void> {
   const startup = new AbortController()
-  window.addEventListener('pagehide', () => startup.abort(), { once: true })
+  const darkMode = matchMedia('(prefers-color-scheme: dark)')
+  let colorScheme: 'light' | 'dark' | 'system' = 'system'
+  function syncColorScheme(): void {
+    const resolved = colorScheme === 'system' ? darkMode.matches ? 'dark' : 'light' : colorScheme
+    document.documentElement.dataset.colorScheme = resolved
+    document.documentElement.style.colorScheme = resolved
+  }
+  syncColorScheme()
+  darkMode.addEventListener('change', syncColorScheme, { signal: startup.signal })
+  window.addEventListener('pagehide', event => { if (!event.persisted) startup.abort() })
+  let documentReady = false
   try {
     const sceneUrl = new URL(new URLSearchParams(window.location.search).get('scene') ?? './scene.json', document.baseURI).href
     const scene = await loadViewerDocument(sceneUrl, fetch, startup.signal)
-    const runtimeConfig = await loadRuntimeConfig()
     startup.signal.throwIfAborted()
+    documentReady = true
 
     document.title = scene.title
     titleElement.textContent = scene.title
@@ -60,17 +72,26 @@ async function start(): Promise<void> {
     descriptionElement.hidden = !scene.description
 
     applyTheme(scene)
+    colorScheme = scene.theme?.colorScheme ?? 'system'
+    syncColorScheme()
     const active = scene.views[scene.activeView]
     const view2D = active.type === '2d' ? scene.activeView : Object.entries(scene.views).find(([, view]) => view.type === '2d')?.[0]
     const view3D = active.type === '3d' ? scene.activeView : Object.entries(scene.views).find(([, view]) => view.type === '3d')?.[0]
     const mode = new URLSearchParams(window.location.search).get('mode')
-    if (view3D && mode !== '2d' && (mode === '3d' || active.type === '3d')) {
-      requireElement<HTMLSelectElement>('vector-renderer').closest('label')?.setAttribute('hidden', '')
+    if (view3D && (!view2D || (mode !== '2d' && (mode === '3d' || active.type === '3d')))) {
+      if (view2D) enableViewSwitch('2d')
+      showStatus('正在准备三维视图…', 'loading')
       const { renderViewer3D } = await import('./viewer-3d')
-      await renderViewer3D(scene, sceneUrl, view3D, showStatus)
+      startup.signal.throwIfAborted()
+      await renderViewer3D(scene, sceneUrl, view3D, showStatus, startup.signal)
       return
     }
     if (!view2D) throw new Error('场景没有二维视图')
+    if (view3D) enableViewSwitch('3d')
+    showStatus('正在准备二维视图…', 'loading')
+    mapTarget.setAttribute('aria-label', '二维地图场景')
+    const runtimeConfig = await loadRuntimeConfig(startup.signal)
+    startup.signal.throwIfAborted()
     sceneController = new SceneController(scene)
     const renderer = requireElement<HTMLSelectElement>('vector-renderer')
     renderer.value = new URLSearchParams(location.search).get('renderer') === 'webgl' ? 'webgl' : 'canvas'
@@ -87,12 +108,10 @@ async function start(): Promise<void> {
     })
     let selection: ReturnType<typeof createViewerSelection> | undefined
     const binding = bindSceneRuntime(sceneController, runtime)
-    window.addEventListener('pagehide', () => { binding.dispose(); selection?.dispose(); runtime.destroy(); sceneController.dispose() }, { once: true })
-    try {
-      const synchronized = await binding.settled()
-      startup.signal.throwIfAborted()
-      if (synchronized.status === 'error') throw synchronized.error
-    } catch (error) { binding.dispose(); runtime.destroy(); sceneController.dispose(); throw error }
+    startup.signal.addEventListener('abort', () => { binding.dispose(); selection?.dispose(); runtime.destroy(); sceneController.dispose() }, { once: true })
+    const synchronized = await binding.settled()
+    startup.signal.throwIfAborted()
+    if (synchronized.status === 'error') throw synchronized.error
     const map = runtime.getNativeMap()
     selection = createViewerSelection(runtime)
     const widgets = scene.widgets ?? {}
@@ -138,18 +157,33 @@ async function start(): Promise<void> {
       showStatus(text, issues.length ? 'warning' : 'ready')
     }
     refreshRuntimeStatus()
+    renderer.closest('label')?.removeAttribute('hidden')
     map.getViewport().addEventListener('webglcontextlost', () => {
       // 在图层登记回退诊断后更新界面，平移和缩放期间无需逐帧读取诊断。
       queueMicrotask(() => { if (!startup.signal.aborted) refreshRuntimeStatus() })
     }, { capture: true, signal: startup.signal })
   } catch (error) {
-    showError(error instanceof Error ? error.message : String(error))
+    if (startup.signal.aborted) return
+    startup.abort()
+    if (!documentReady) titleElement.textContent = '场景未能打开'
+    showStatus(error instanceof Error ? error.message : String(error), 'error', true)
+  } finally {
+    mapTarget.removeAttribute('aria-busy')
   }
 }
 
-async function loadRuntimeConfig(): Promise<RuntimeConfig> {
+function enableViewSwitch(mode: '2d' | '3d'): void {
+  const link = requireElement<HTMLAnchorElement>('switch-view')
+  const url = new URL(location.href)
+  url.searchParams.set('mode', mode)
+  link.href = url.href
+  link.textContent = mode === '2d' ? '查看二维地图' : '查看三维场景'
+  link.hidden = false
+}
+
+async function loadRuntimeConfig(signal: AbortSignal): Promise<RuntimeConfig> {
   try {
-    const response = await fetch('./runtime-config.json')
+    const response = await fetch('./runtime-config.json', { signal })
     if (!response.ok) return {}
     const value = (await response.json()) as unknown
     if (!value || typeof value !== 'object' || Array.isArray(value)) return {}
@@ -168,7 +202,6 @@ async function loadRuntimeConfig(): Promise<RuntimeConfig> {
 function applyTheme(manifest: SceneDocument): void {
   const theme = manifest.theme
   if (!theme) return
-  document.documentElement.dataset.colorScheme = theme.colorScheme ?? 'light'
   if (theme.accent) document.documentElement.style.setProperty('--scene-accent', theme.accent)
   if (theme.fontFamily) document.documentElement.style.setProperty('--scene-font-family', theme.fontFamily)
   if (theme.surface) document.documentElement.dataset.surface = theme.surface
