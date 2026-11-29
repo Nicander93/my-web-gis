@@ -3,18 +3,18 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <meta name="color-scheme" content="light" />
-    <title>二维场景</title>
+    <meta name="color-scheme" content="light dark" />
+    <title>场景查看器</title>
   </head>
   <body>
     <div id="app">
-      <main id="map" aria-label="二维地图场景"></main>
+      <main id="map" aria-label="场景视图" aria-busy="true"></main>
       <header class="scene-header">
         <div>
-          <p class="scene-kicker">MAP SCENE</p>
           <h1 id="scene-title">正在加载场景</h1>
           <p id="scene-description" class="scene-description"></p>
-          <label>二维渲染 <select id="vector-renderer" aria-label="二维渲染后端"><option value="canvas">Canvas</option><option value="webgl">WebGL（兼容图层）</option></select></label>
+          <label hidden>二维渲染 <select id="vector-renderer" aria-label="二维渲染后端"><option value="canvas">Canvas</option><option value="webgl">WebGL（兼容图层）</option></select></label>
+          <a id="switch-view" class="scene-action" hidden></a>
         </div>
       </header>
       <aside id="layer-panel" class="scene-panel layer-panel" hidden>
@@ -30,7 +30,10 @@
         <h2 id="popup-title"></h2>
         <dl id="popup-fields"></dl>
       </section>
-      <div id="scene-status" class="scene-status" role="status">正在读取 scene.json…</div>
+      <div id="scene-status-panel" class="scene-status">
+        <span id="scene-status" role="status" aria-atomic="true">正在读取场景…</span>
+        <button id="retry-scene" class="scene-action" type="button" hidden>重新加载</button>
+      </div>
     </div>
     <script type="module" src="/src/main.ts"></script>
   </body>

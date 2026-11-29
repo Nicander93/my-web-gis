@@ -76,7 +76,7 @@ test('Viewer prepares a real GLB while hidden before publishing the city scene',
   let modelRequests = 0
   page.on('response', response => { if (response.url().endsWith('/city-sample/tower.glb')) modelRequests++ })
   const modelResponse = page.waitForResponse(response => response.url().endsWith('/city-sample/tower.glb'))
-  await page.goto('/?scene=./scene-model.json')
+  await page.goto('/?scene=./scene-model.json&mode=2d')
   expect((await modelResponse).ok()).toBe(true)
   await expect(page.locator('#scene-status')).toHaveText('三维场景已加载', { timeout: 30_000 })
   await expect(page.locator('.cesium-widget canvas')).toBeVisible()
@@ -95,9 +95,28 @@ test('Viewer reports retained unsupported objects and load failures', async ({ p
   await page.route('**/fixtures/scene.json', route => route.fulfill({ json: scene }))
   await page.goto('/?scene=./fixtures/scene.json&mode=2d')
   await expect(page.locator('#scene-status')).toContainText('OL does not render model')
-  await page.route('**/fixtures/broken.json', route => route.request().isNavigationRequest() ? route.continue() : route.fulfill({ status: 503, body: 'Unavailable' }))
+  await expect(page.getByRole('button', { name: '重新加载' })).toBeHidden()
+  let requests = 0
+  await page.route('**/fixtures/broken.json', route => {
+    if (route.request().isNavigationRequest()) return route.continue()
+    return ++requests === 1 ? route.fulfill({ status: 503 }) : route.fulfill({ json: scene })
+  })
   await page.goto('/?scene=./fixtures/broken.json')
   await expect(page.locator('#scene-status')).toContainText('HTTP 503')
+  await expect(page.getByRole('heading', { name: '场景未能打开' })).toBeVisible()
+  await expect(page.getByRole('combobox', { name: '二维渲染后端' })).toBeHidden()
+  await expect(page.locator('#map')).not.toHaveAttribute('aria-busy', 'true')
+  await page.getByRole('button', { name: '重新加载' }).press('Enter')
+  await expect(page.getByRole('heading', { name: 'Mixed' })).toBeVisible()
+  await expect(page.locator('#scene-status')).toContainText('OL does not render model')
+  await expect(page.getByRole('button', { name: '重新加载' })).toBeHidden()
+  expect(requests).toBe(2)
+  await page.route('**/fixtures/not-a-scene.json', route => route.request().isNavigationRequest()
+    ? route.continue()
+    : route.fulfill({ contentType: 'text/html', body: '<h1>Missing scene</h1>' }))
+  await page.goto('/?scene=./fixtures/not-a-scene.json')
+  await expect(page.getByRole('status')).toHaveText('无法读取场景文件，请检查场景链接是否正确。')
+  await expect(page.getByRole('button', { name: '重新加载' })).toBeVisible()
 })
 
 test('Viewer respects the canonical active view and can explicitly open the 3D runtime', async ({ page }) => {
@@ -108,9 +127,36 @@ test('Viewer respects the canonical active view and can explicitly open the 3D r
   await page.goto('/?scene=./fixtures/views.json')
   await expect(page.locator('#scene-status')).toHaveText('场景已加载')
   await expect(page.locator('.ol-viewport')).toBeVisible()
-  await page.goto('/?scene=./fixtures/views.json&mode=3d')
+  await page.getByRole('link', { name: '查看三维场景' }).click()
   await expect(page.locator('#scene-status')).toHaveText('三维场景已加载', { timeout: 30_000 })
   await expect(page.locator('.cesium-widget canvas')).toBeVisible()
   await page.getByRole('link', { name: '查看二维地图' }).click()
   await expect(page.locator('#scene-status')).toHaveText('场景已加载')
+})
+
+test('Viewer keeps startup actions hidden while reading a scene', async ({ page }) => {
+  await page.emulateMedia({ colorScheme: 'dark', reducedMotion: 'reduce' })
+  let finish!: () => void
+  const response = new Promise<void>(resolve => { finish = resolve })
+  const scene = { version: 3, id: 'slow', title: '延迟地图', activeView: 'map', views: { map: { type: '2d', ...view } }, resources: {}, nodes: [] }
+  await page.route('**/fixtures/slow.json', async route => {
+    if (route.request().isNavigationRequest()) return route.continue()
+    await response
+    await route.fulfill({ json: scene })
+  })
+  try {
+    await page.goto('/?scene=./fixtures/slow.json', { waitUntil: 'domcontentloaded' })
+    await expect(page.getByRole('status')).toHaveText('正在读取场景…')
+    await expect(page.locator('#map')).toHaveAttribute('aria-busy', 'true')
+    await expect(page.locator('html')).toHaveAttribute('data-color-scheme', 'dark')
+    await expect(page.getByRole('combobox', { name: '二维渲染后端' })).toBeHidden()
+  } finally { finish() }
+  await expect(page.getByRole('heading', { name: '延迟地图' })).toBeVisible()
+  await expect(page.getByRole('status')).toHaveText('场景已加载')
+  await expect(page.locator('#map')).not.toHaveAttribute('aria-busy', 'true')
+  await expect(page.getByRole('combobox', { name: '二维渲染后端' })).toBeVisible()
+  await expect(page.locator('#scene-status-panel')).toHaveCSS('transition-duration', '0s')
+  await page.emulateMedia({ colorScheme: 'light' })
+  await expect(page.locator('html')).toHaveAttribute('data-color-scheme', 'light')
+  await expect(page.getByRole('heading', { name: '延迟地图' })).toBeVisible()
 })
