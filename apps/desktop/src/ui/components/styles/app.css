@@ -2225,8 +2225,25 @@ button:disabled {
 .processing-overlay-input { border: 0; border-top: 1px solid var(--color-border); padding: 8px 0 0; margin: 18px 0 0; min-width: 0; }
 .processing-overlay-input legend { font-size: 12px; color: var(--color-text-secondary); padding-right: 8px; }
 .processing-distance { display: grid; grid-template-columns: minmax(0, 1fr) 100px; gap: 12px; }
-.processing-result { margin-top: 16px; padding-top: 12px; border-top: 1px solid var(--color-border); }
-.processing-result p { font-size: 13px; overflow-wrap: anywhere; }
+.processing-feedback {
+  flex: 0 0 auto;
+  max-height: 25%;
+  overflow: auto;
+  padding: 4px 12px;
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+.processing-feedback__status {
+  min-height: 1.5em;
+  margin: 0;
+  line-height: 1.5;
+  color: var(--color-text-secondary);
+}
+.processing-feedback__status span {
+  display: block;
+  animation: workbench-appear var(--motion-enter) var(--motion-ease) backwards;
+}
+.processing-feedback .button-secondary { margin-top: 4px; }
 .processing-provenance { font-size: 12px; margin-top: 12px; color: var(--color-text-secondary); overflow-wrap: anywhere; }
 .processing-provenance summary { cursor: pointer; color: var(--color-text-primary); }
 .processing-dialog .dialog-header, .processing-dialog .dialog-footer { flex-shrink: 0; }
