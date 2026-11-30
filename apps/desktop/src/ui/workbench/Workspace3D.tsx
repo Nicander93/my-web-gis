@@ -65,7 +65,7 @@ import type { ResourceReference } from '@desktop-webgis/cesium-scene-schema'
 import { prefersReducedMotion } from '@/platform/motion-preference'
 import { getCommandStatus, subscribeCommandStatus } from '@/platform/command-status'
 import { createStore, useStore, type StoreApi } from 'zustand'
-import { registerWorkspaceDraft } from '@/stores/workspace-drafts'
+import { assertNoWorkspaceDrafts, registerWorkspaceDraft } from '@/stores/workspace-drafts'
 
 interface LayerState { state: 'loading' | 'ready' | 'error'; error?: string }
 const drawLabels = { rectangle: '矩形', ellipse: '椭圆', billboard: '图标', point: '点', polyline: '线', polygon: '面', water: '水面边界', clip: '裁剪范围', flatten: '压平范围', 'spatial-distance': '空间距离', 'ground-distance': '贴地距离', area: '面积', 'height-difference': '高度差' }
@@ -497,7 +497,16 @@ export function Workspace3D() {
     setInspectorTab(tab)
     useWorkspaceStore.getState().setRightOpen(!(right.open && inspectorTab === tab))
   }
-  function togglePreview(): void { setContext(null); endToolSession(); runtime.current?.setPreview(!preview); setPreview(!preview); notify(preview ? '已返回编辑模式' : '预览模式：单击对象查看属性弹窗') }
+  function togglePreview(): void {
+    if (!preview) {
+      try { assertNoWorkspaceDrafts() } catch (reason) { report(reason); return }
+    }
+    setContext(null)
+    endToolSession()
+    runtime.current?.setPreview(!preview)
+    setPreview(!preview)
+    notify(preview ? '已返回编辑模式' : '预览模式：单击对象查看属性弹窗')
+  }
   function copyNode(): void {
     organize(() => { const ids = copySceneNodes(liveIds); setSelectedIds(ids); setSelectedGroup(null); setPickedProperties({}) }, '所选对象已复制，可撤销恢复')
   }
@@ -576,13 +585,13 @@ export function Workspace3D() {
   return <main className="scene3d-workspace" aria-label="三维场景编辑器">
     <SceneRibbon target={group?.name ?? (liveIds.length > 1 ? `${liveIds.length} 个对象` : node?.name ?? '未设置')} commands={commands} preview={preview} onPreview={togglePreview} onUndo={() => history()} onRedo={() => history(true)} onSave={() => { void projectCommands.saveProject() }} canUndo={canUndo} canRedo={canRedo} />
     <div className="scene3d-workspace__body">
-      {!preview && <LeftPanel title="场景对象" actions={<><button aria-label="新建场景分组" onClick={() => setCreatingGroup(true)}><FolderPlus size={15} /></button><button aria-label="搜索对象" aria-expanded={searchOpen} onClick={() => { setSearchOpen(!searchOpen); setSearch('') }}><Search size={15} /></button></>} footer={<footer className="scene3d-panel-footer">Ctrl 多选 · Shift 范围 · 拖动整理</footer>}>
+      <LeftPanel suppressed={preview} title="场景对象" actions={<><button aria-label="新建场景分组" onClick={() => setCreatingGroup(true)}><FolderPlus size={15} /></button><button aria-label="搜索对象" aria-expanded={searchOpen} onClick={() => { setSearchOpen(!searchOpen); setSearch('') }}><Search size={15} /></button></>} footer={<footer className="scene3d-panel-footer">Ctrl 多选 · Shift 范围 · 拖动整理</footer>}>
         {searchOpen && <label className="scene3d-search"><Search size={14} aria-hidden="true" /><input aria-label="搜索场景对象" placeholder="搜索对象名称…" value={search} onChange={event => setSearch(event.target.value)} onKeyDown={event => { if (event.key === 'Escape') { setSearchOpen(false); setSearch('') } }} /></label>}
         <div className="scene3d-panel__scroll">
           {!scene.nodes.length && <div className="scene3d-empty"><Layers2 size={28} aria-hidden="true" /><strong>还没有场景对象</strong><p>添加三维模型或地理数据，开始搭建场景。</p><button className="button-secondary" onClick={() => setAdding(true)}>添加资源</button><button className="scene3d-text-action" onClick={sample}>使用三维示例</button></div>}
           <SceneTree onContext={openContext} scene={scene} search={search} selectedIds={liveIds} selectedGroup={group?.id ?? null} states={states} onSelect={select} onGroup={selectGroup} onLocate={locate} onVisible={(ids, visible) => organize(() => setSceneNodesVisible(ids, visible), '对象显隐已应用')} onGroupVisible={(id, visible) => organize(() => patchSceneGroup(id, { visible }), '分组显隐已应用')} onMoveGroup={(id, parentId) => organize(() => moveSceneFolder(id, parentId), '文件夹已移动，可撤销')} onMove={(ids, groupId, beforeId) => organize(() => moveSceneSelection(ids, groupId, beforeId), '对象顺序与分组已更新，可撤销')} />
         </div>
-      </LeftPanel>}
+      </LeftPanel>
       <section className={`scene3d-canvas${drawing.drawing || graphicEditing.active ? ' scene3d-canvas--drawing' : ''}`} aria-label="三维视图" onDragOver={event => event.preventDefault()} onDrop={event => {
         event.preventDefault(); if (drawing.drawing || graphicEditing.active || preview) return
         const source = scene.nodes.find(n => n.id === event.dataTransfer.getData('application/x-scene3d-node'))
@@ -600,7 +609,7 @@ export function Workspace3D() {
           <footer><Button variant="primary" size="small" onClick={retainMeasurement}>保留测量</Button><Button size="small" onClick={() => clearMeasurement('已清除临时测量')}>清除</Button></footer>
         </section>}
       </section>
-      {!preview && <RightPanel title={inspectorTab === 'scene' ? '场景设置' : '对象属性'}>
+      <RightPanel suppressed={preview} title={inspectorTab === 'scene' ? '场景设置' : '对象属性'}>
         {inspectorTab === 'object' && <>
           <div className="scene3d-inspector-target"><span title={inspectorNode?.name}>{inspectorNode?.name ?? group?.name ?? (liveIds.length > 1 ? `${liveIds.length} 个对象` : '未选择对象')}</span><Button size="small" aria-pressed={!!pinned} disabled={!pinned && !node} onClick={() => setPinnedTarget(pinned ? null : node ? { id: node.id, epoch: projectEpoch, properties: structuredClone(pickedProperties) } : null)}>{pinned ? '取消固定' : '固定检查器'}</Button><Button size="small" disabled={!inspectorDefinition} onClick={openFullProperties}>完整属性</Button></div>
           <Tabs className="scene3d-inspector-sections" size="small" activeKey={inspectorSection} onChange={key => setInspectorSection(key as SceneInspectorSection)} items={[{ key: 'object', label: '配置' }, ...(['3dtiles', 'graphic', 'geojson'].includes(inspectorNode?.type ?? '') ? [{ key: 'style', label: '样式' }] : []), { key: 'properties', label: '属性' }, ...(inspectorNode && !['graphic', 'water'].includes(inspectorNode.type) ? [{ key: 'source', label: '源' }] : []), ...(inspectorSection === 'popup' ? [{ key: 'popup', label: '弹窗' }] : [])]} />
@@ -608,11 +617,11 @@ export function Workspace3D() {
         <div key={JSON.stringify([projectEpoch, inspectorTab, inspectorSection, pinned ?? selectedGroup, pinned ?? liveIds, !!graphicEditing.state])} className="scene3d-panel__scroll" role="tabpanel" aria-label={inspectorTab === 'object' ? '对象属性' : '场景设置'}>
           {inspectorTab === 'scene' ? <SceneSettings scene={scene} onSaveCamera={saveCamera} onApply={patch => { stopEditing(); updateScene('设置场景环境', scene => ({ ...scene, ...patch })); notify('场景设置已应用') }} /> : graphicEditing.state ? <GraphicVertexInspector state={graphicEditing.state} onSelect={graphicEditing.selectVertex} onPosition={graphicEditing.setPosition} onInsert={graphicEditing.insertVertex} onRemove={graphicEditing.removeVertex} /> : !pinned && group ? <SceneGroupInspector key={JSON.stringify(group)} scene={scene} group={group} onPatch={patch => organize(() => patchSceneGroup(group.id, patch), '分组设置已应用')} onSelectMembers={() => { const ids = getCesiumSceneDescendantIds(scene, group.id); setSelectedGroup(null); setSelectedIds(ids); anchor.current = ids[0] ?? null }} onDissolve={() => organize(() => { dissolveSceneGroup(group.id); setSelectedGroup(null) }, '分组已解散，对象保留，可撤销恢复')} onMove={parentId => organize(() => moveSceneFolder(group.id, parentId), '父文件夹已更新')} onReorder={direction => organize(() => reorderSceneFolder(group.id, direction), '文件夹顺序已更新')} /> : !pinned && liveIds.length > 1 ? <SceneBatchInspector scene={scene} nodes={selectedNodes} onVisible={visible => organize(() => setSceneNodesVisible(liveIds, visible), '批量显隐已应用')} onLock={locked => organize(() => setSceneNodesLocked(liveIds, locked), '批量锁定已应用')} onMove={id => organize(() => moveSceneSelection(liveIds, id), '对象分组已更新')} onCopy={copyNode} onDelete={() => setDeleting(true)} /> : inspectorNode ? <SceneInspector groups={scene.groups} onMoveGroup={id => organize(() => moveSceneSelection([inspectorNode.id], id), '对象分组已更新')} pickedProperties={pinned ? pinnedTarget?.properties : pickedProperties} section={inspectorSection} onTrimCache={() => { const id = inspectorNode && documentSession.current?.getRuntimeNodeId(inspectorNode.id); if (!id || !runtime.current) return; try { runtime.current.trimTilesetCache(id); notify('已请求卸载未使用瓦片') } catch (reason) { report(reason) } }} onFullProperties={openFullProperties} node={inspectorNode} onRelocate={('asset' in inspectorNode && inspectorAsset?.reference && inspectorAsset.reference.kind !== 'url') ? () => { endToolSession(); setRelocation({ assetId: inspectorNode.asset, scene: structuredClone(scene), epoch: projectEpoch }) } : undefined} assetUrl={inspectorSource} error={states[inspectorNode.id]?.error} onPatch={patchInspectorNode} onReload={reload} onResource={url => { if (inspectorNode.type === 'water' || inspectorNode.type === 'graphic') return; updateScene('更新三维资源地址', scene => ({ ...scene, assets: { ...scene.assets, ...('asset' in inspectorNode ? { [inspectorNode.asset]: { ...scene.assets[inspectorNode.asset], reference: undefined, url } } : {}) } })); notify('资源地址已更新，正在加载…') }} onDrawBoundary={() => startWater(inspectorNode.id)} onDrawClip={effectId => startClip(effectId, inspectorNode)} onDrawFlatten={effectId => startFlatten(effectId, inspectorNode)} onEditGeometry={() => startGraphicEditing(inspectorNode)} geometryDisabled={inspectorNode.locked || !inspectorNode.visible} onDelete={() => { setSelectedIds([inspectorNode.id]); setSelectedGroup(null); setDeleting(true) }} /> : <div className="scene3d-empty"><MousePointer2 size={24} aria-hidden="true" /><strong>选择一个对象</strong><p>在视图中单击模型，或在左侧对象列表中选择。</p><button className="scene3d-text-action" onClick={() => setInspectorTab('scene')}>编辑场景环境</button></div>}
         </div>
-      </RightPanel>}
+      </RightPanel>
       {!preview && <nav className="workspace-toolrail" aria-label="右侧工作面板">
         {([{ id: 'object', label: '属性', icon: SlidersHorizontal }, { id: 'scene', label: '场景', icon: Globe }] as const).map(item => <Tooltip key={item.id} title={item.label} placement="left"><Button variant="ghost" aria-label={item.label} aria-pressed={right.open && inspectorTab === item.id} onClick={() => toggleInspector(item.id)}><item.icon size={16} /><span>{item.label}</span></Button></Tooltip>)}
       </nav>}
-      {!preview && <BottomPanel sceneStates={states} onSelectResource={id => { select(id); showProperties('source') }} />}
+      <BottomPanel hidden={preview} sceneStates={states} onSelectResource={id => { select(id); showProperties('source') }} />
     </div>
     <SceneStatusBar feedback={feedback} instruction={drawing.kind ? drawInstruction(drawing.kind) : ''}
       selection={group?.name ?? (liveIds.length > 1 ? `已选 ${liveIds.length} 个对象` : node?.name ?? '未选择对象')} />
@@ -650,7 +659,7 @@ export function Workspace3D() {
       updateScene('重新定位本地资源', () => next)
       notify('资源引用已更新，正在重新加载；可撤销恢复')
     }} />}
-    {propertyTarget && propertyTarget.epoch === projectEpoch && <ScenePropertyWindow pickedProperties={propertyTarget.properties} initialSection={inspectorSection === 'style' ? 'style' : 'object'} key={`${propertyTarget.epoch}:${propertyTarget.node.id}`} initial={propertyTarget.node} scene={scene} previewReady={syncStatus === 'ready'} onPreview={previewPropertyNode} onClose={() => setPropertyTarget(null)} onApply={(base, draft) => {
+    {propertyTarget && propertyTarget.epoch === projectEpoch && <ScenePropertyWindow hidden={preview} pickedProperties={propertyTarget.properties} initialSection={inspectorSection === 'style' ? 'style' : 'object'} key={`${propertyTarget.epoch}:${propertyTarget.node.id}`} initial={propertyTarget.node} scene={scene} previewReady={syncStatus === 'ready'} onPreview={previewPropertyNode} onClose={() => setPropertyTarget(null)} onApply={(base, draft) => {
       if (useProjectStore.getState().projectEpoch !== propertyTarget.epoch) throw new Error('项目已切换，请重新打开属性窗口。')
       if (draft.type === '3dtiles') {
         const id = documentSession.current?.getRuntimeNodeId(draft.id)

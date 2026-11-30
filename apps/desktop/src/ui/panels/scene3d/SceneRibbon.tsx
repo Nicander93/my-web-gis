@@ -1,4 +1,4 @@
-import { HelpCircle, Play, Redo2, Save, Undo2 } from 'lucide-react'
+import { ArrowLeft, HelpCircle, Play, Redo2, Save, Undo2 } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
 import { WorkbenchRibbon } from '@/ui/components/WorkbenchRibbon'
 import { MenuItem } from '@/ui/components/MenuItem'
@@ -36,6 +36,11 @@ export function SceneRibbon({ commands: all, target, preview, onPreview, onUndo,
   ].map(item => ({ ...item, commands: item.groups.flatMap(group => group.commands) }))
   return <WorkbenchRibbon categories={categories} target={category === 'scene' ? undefined : `编辑目标：${target}`} onAdd={() => add?.execute()} preview={preview}
     quickActions={<><Button variant="icon" aria-label="撤销" disabled={!canUndo} onClick={onUndo}><Undo2 size={16} /></Button><Button variant="icon" aria-label="重做" disabled={!canRedo} onClick={onRedo}><Redo2 size={16} /></Button><Button variant="icon" aria-label="保存项目" disabled={saving} loading={saving} aria-busy={saving} onClick={onSave}><Save size={16} /></Button></>}
-    previewAction={<Button variant="ghost" className="ribbon-command" aria-pressed={preview} onClick={onPreview}><Play size={14} />{preview ? '退出预览' : '预览'}</Button>}
+    previewAction={<Button variant="ghost" className="ribbon-command scene3d-preview-toggle" aria-pressed={preview} onClick={onPreview} onKeyDown={event => {
+      if (!preview || event.key !== 'Escape' || event.nativeEvent.isComposing) return
+      event.preventDefault()
+      event.stopPropagation()
+      onPreview()
+    }}>{preview ? <ArrowLeft size={14} aria-hidden="true" /> : <Play size={14} aria-hidden="true" />}{preview ? '退出预览' : '预览'}</Button>}
     more={<>{commands(['left','right','reset','new-group']).map(item => <MenuItem key={item.id} icon={item.icon} label={item.label} disabled={!!item.disabled} onClick={item.execute} />)}<MenuItem icon={HelpCircle} label="操作帮助" onClick={helpCommands.openHelp} /><MenuItem icon={HelpCircle} label="关于" onClick={helpCommands.openAbout} /></>} />
 }

@@ -145,10 +145,25 @@ test('GLB anchor and static water parameters preview without committing or reloa
     await row.locator('.scene3d-layer-row__select').click({ button: 'right' })
     await page.getByRole('menuitem', { name: '完整属性', exact: true }).click()
     const dialog = page.locator('.scene-property-window')
+    if (name === 'Tower') {
+      const search = dialog.getByLabel('搜索属性字段', { exact: true })
+      await search.fill('高度')
+      await page.getByRole('button', { name: '预览', exact: true }).click()
+      await expect(dialog).toBeHidden()
+      await expect(dialog).toHaveCount(1)
+      await page.getByRole('button', { name: '退出预览', exact: true }).click()
+      await expect(search).toHaveValue('高度')
+      await search.fill('')
+    }
     if (name === 'Water') await dialog.getByRole('menuitem', { name: '样式与参数', exact: true }).click()
     const before = await content(page), id = before.snapshot.project.content.scene!.nodes.find(node => node.name === name)!.id
     await dialog.getByRole('switch', { name: '实时预览', exact: true }).click()
     await dialog.getByRole('spinbutton', { name: field, exact: true }).fill(value)
+    if (name === 'Tower') {
+      await page.getByRole('button', { name: '预览', exact: true }).click()
+      await expect(page.locator('.scene3d-footer__state')).toHaveText('请先应用或取消完整属性窗口中的编辑。')
+      await expect(dialog.getByRole('spinbutton', { name: field, exact: true })).toHaveValue(value)
+    }
     await expect.poll(async () => { const state = await presentation(page, id); return name === 'Tower' ? state?.position?.[2] : state?.water?.height }).toBeCloseTo(Number(value), 3)
     expect(await content(page)).toEqual(before)
     await dialog.getByRole('button', { name: '取消', exact: true }).click()
