@@ -33,10 +33,8 @@ test('2D windows cover a stable full canvas and retain geometry outside project 
   await windowMenu(page, '属性')
   await windowMenu(page, '属性表')
   const bottom = page.getByRole('complementary', { name: '属性表面板' })
-  const left = (await page.getByRole('complementary', { name: '图层面板' }).boundingBox())!
-  const right = (await page.getByRole('complementary', { name: '检查器面板' }).boundingBox())!
   const rail = (await page.getByRole('navigation', { name: '右侧工作面板' }).boundingBox())!
-  expect((await bottom.boundingBox())!.width).toBe(original!.width - left.width - right.width - rail.width)
+  expect((await bottom.boundingBox())!.width).toBe(original!.width - rail.width)
   expect(await viewport.boundingBox()).toEqual(original)
   await page.getByRole('button', { name: '浮动属性表', exact: true }).click()
   const title = page.getByLabel('移动属性表窗口', { exact: true })
@@ -112,6 +110,63 @@ test('drag cancellation and small-screen restoration keep window controls reacha
   await expect(close).toBeVisible()
 })
 
+test('releasing a floating window before the next frame commits the last pointer position', async ({ page }) => {
+  await page.getByRole('button', { name: /^二维地图/ }).click()
+  await page.getByRole('button', { name: '浮动图层', exact: true }).click()
+  const panel = page.getByRole('complementary', { name: '图层面板' })
+  const title = page.getByLabel('移动图层窗口', { exact: true })
+  const original = (await panel.boundingBox())!
+  const x = original.x + 15
+  const y = original.y + 13
+  await title.evaluate((element) => {
+    element.addEventListener('pointerdown', (event) => {
+      element.setAttribute('data-test-pointer', String((event as PointerEvent).pointerId))
+    }, { once: true })
+  })
+  await page.mouse.move(x, y)
+  await page.mouse.down()
+  try {
+    await title.evaluate((element, start) => {
+      const pointerId = Number(element.getAttribute('data-test-pointer'))
+      for (const [type, offset] of [['pointermove', 10], ['pointermove', 25], ['pointerup', 42]] as const) {
+        element.dispatchEvent(new PointerEvent(type, {
+          bubbles: true,
+          pointerId,
+          clientX: start.x + offset,
+          clientY: start.y + offset
+        }))
+      }
+    }, { x, y })
+  } finally {
+    await page.mouse.up()
+  }
+  await expect.poll(async () => (await panel.boundingBox())?.x).toBe(original.x + 42)
+  expect((await panel.boundingBox())?.y).toBe(original.y + 42)
+})
+
+test('docked panel reaches its saved width before release and Escape restores it', async ({ page }) => {
+  await page.getByRole('button', { name: /^二维地图/ }).click()
+  const panel = page.getByRole('complementary', { name: '图层面板' })
+  const handle = (await panel.getByRole('separator').boundingBox())!
+  const x = handle.x + 2
+  const y = handle.y + 50
+  await page.mouse.move(x, y)
+  await page.mouse.down()
+  await page.mouse.move(x + 200, y, { steps: 6 })
+  await expect.poll(async () => (await panel.boundingBox())?.width).toBe(380)
+  await page.mouse.up()
+  expect((await panel.boundingBox())?.width).toBe(380)
+
+  const widerHandle = (await panel.getByRole('separator').boundingBox())!
+  await page.mouse.move(widerHandle.x + 2, y)
+  await page.mouse.down()
+  await page.mouse.move(100, y, { steps: 6 })
+  await expect.poll(async () => (await panel.boundingBox())?.width).toBe(180)
+  await page.keyboard.press('Escape')
+  await page.mouse.up()
+  expect((await panel.boundingBox())?.width).toBe(380)
+})
+
 test('3D uses the same menus and docking without resizing or recreating Cesium', async ({ page }, info) => {
   await page.getByRole('button', { name: /^三维场景/ }).click()
   const canvas = page.locator('.scene3d-canvas__viewport canvas')
@@ -120,7 +175,7 @@ test('3D uses the same menus and docking without resizing or recreating Cesium',
   const original = await canvas.boundingBox()
   const identity = await canvas.evaluate(element => { element.setAttribute('data-identity', 'original'); return 'original' })
   await windowMenu(page, '属性')
-  await page.getByRole('button', { name: '浮动图层属性', exact: true }).click()
+  await page.getByRole('button', { name: '浮动对象属性', exact: true }).click()
   await page.keyboard.press('Control+Shift+F')
   await expect(page.getByRole('complementary', { name: '检查器面板' })).toBeHidden()
   await page.keyboard.press('Control+Shift+F')

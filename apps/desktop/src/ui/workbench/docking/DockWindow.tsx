@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type CSSProperties, type PointerEvent, type ReactNode } from 'react'
 import { Maximize2, Minimize2, PanelsTopLeft, X } from 'lucide-react'
 import { useDockingStore } from '@/stores/docking.store'
-import { useWorkspaceStore } from '@/stores/workspace.store'
+import { constrainDockedPanelSize, useWorkspaceStore } from '@/stores/workspace.store'
 import { usePreferencesStore } from '@/stores/preferences.store'
 import { emitCommandStatus } from '@/platform/command-status'
 import { constrainWindow, panelDefinitions, type DockPanelId, type DockPosition, type WindowBounds, type WindowPlacement } from '@/stores/docking-layout'
@@ -26,6 +26,9 @@ interface Gesture {
   kind: 'move' | 'resize'
   target: HTMLElement
   pointerId: number
+  placement: WindowPlacement
+  draft: WindowPlacement | null
+  frame: number | null
 }
 
 /** 覆盖式窗口：停靠和浮动都不参与地图的布局和生命周期。 */
@@ -42,7 +45,7 @@ export function DockWindow({ id, title, label, actions, children, footer, onClos
   const [draft, setDraft] = useState<WindowPlacement | null>(null)
   const [area, setArea] = useState({ width: 1000, height: 600 })
   const current = draft ?? placement
-  const bounds = constrainWindow(current.bounds, area)
+  const bounds = draft?.bounds ?? constrainWindow(placement.bounds, area)
   const tableHeight = Math.min(bottomHeight * scale, area.height)
   const style: CSSProperties = current.maximized ? { top: 0, left: 0, bottom: 0, right: 'var(--workspace-right-offset, 0px)' } : current.dock === 'floating'
     ? { left: bounds.x, top: bounds.y, width: bounds.width, height: bounds.height }
@@ -50,6 +53,12 @@ export function DockWindow({ id, title, label, actions, children, footer, onClos
       ? { left: 0, right: 'var(--workspace-right-offset, 0px)', bottom: 0, height: Math.min(!draft ? (current.dock === id && 'height' in panel ? panel.height : current.bounds.height) * scale : bounds.height, area.height) }
       : { top: 0, bottom: tableHeight, [current.dock]: current.dock === 'right' ? 'var(--workspace-right-offset, 0px)' : 0, width: Math.min(!draft ? (current.dock === id && 'width' in panel ? panel.width : current.bounds.width) * scale : bounds.width, area.width) }
   style.zIndex = 5 + stackIndex
+  const moving = gesture.current
+  if (draft && moving?.kind === 'move' && moving.placement.dock === 'floating') {
+    style.left = moving.bounds.x
+    style.top = moving.bounds.y
+    style.transform = `translate(${bounds.x - moving.bounds.x}px, ${bounds.y - moving.bounds.y}px)`
+  }
 
   useEffect(() => {
     if (panel.open) useDockingStore.getState().activate(id)
@@ -68,71 +77,101 @@ export function DockWindow({ id, title, label, actions, children, footer, onClos
     return () => observer.disconnect()
   }, [fontSize])
 
-  function stop(commit: boolean): void {
-    const active = gesture.current
-    if (!active) return
-    gesture.current = null
-    if (active.target.hasPointerCapture(active.pointerId)) active.target.releasePointerCapture(active.pointerId)
-    if (commit && draft) {
-      const committed = draft.dock !== 'floating' && draft.dock !== id
-        ? { ...draft.bounds, width: draft.bounds.width / scale, height: draft.bounds.height / scale }
-        : draft.bounds
-      useDockingStore.getState().update(id, { ...draft, bounds: committed })
-    }
-    setDraft(null)
-  }
-
   useEffect(() => {
     function cancel(event: KeyboardEvent): void {
       if (event.key !== 'Escape' || !gesture.current) return
       event.preventDefault()
       event.stopImmediatePropagation()
-      const active = gesture.current
-      gesture.current = null
-      if (active.target.hasPointerCapture(active.pointerId)) active.target.releasePointerCapture(active.pointerId)
+      releaseGesture()
       setDraft(null)
     }
     window.addEventListener('keydown', cancel, true)
-    return () => window.removeEventListener('keydown', cancel, true)
+    return () => {
+      window.removeEventListener('keydown', cancel, true)
+      releaseGesture()
+    }
   }, [])
 
+  function releaseGesture(): void {
+    const active = gesture.current
+    if (!active) return
+    gesture.current = null
+    if (active.frame !== null) cancelAnimationFrame(active.frame)
+    if (active.target.hasPointerCapture(active.pointerId)) active.target.releasePointerCapture(active.pointerId)
+  }
+
   function begin(event: PointerEvent<HTMLElement>, kind: Gesture['kind']): void {
-    if (event.button !== 0 || current.maximized || (kind === 'move' && (event.target as HTMLElement).closest('button,select,input,[role="tab"],.ant-tabs'))) return
+    if (gesture.current || event.button !== 0 || current.maximized || (kind === 'move' && (event.target as HTMLElement).closest('button,select,input,[role="tab"],.ant-tabs'))) return
     const root = ref.current?.parentElement?.getBoundingClientRect()
     const rect = ref.current?.getBoundingClientRect()
     if (!root || !rect) return
     event.preventDefault()
     event.currentTarget.setPointerCapture(event.pointerId)
     const initial = { x: rect.left - root.left, y: rect.top - root.top, width: rect.width, height: rect.height }
-    gesture.current = { startX: event.clientX, startY: event.clientY, bounds: initial, kind, target: event.currentTarget, pointerId: event.pointerId }
+    gesture.current = {
+      startX: event.clientX, startY: event.clientY, bounds: initial, kind,
+      target: event.currentTarget, pointerId: event.pointerId, placement, draft: null, frame: null
+    }
+  }
+
+  function updateGesture(active: Gesture, event: PointerEvent<HTMLElement>): void {
+    const dx = event.clientX - active.startX, dy = event.clientY - active.startY
+    if (active.kind === 'move') {
+      if (!active.draft && Math.abs(dx) + Math.abs(dy) < 4) return
+      active.draft = { dock: 'floating', bounds: constrainWindow({ ...active.bounds, x: active.bounds.x + dx, y: active.bounds.y + dy }, area), maximized: false }
+    } else {
+      const { dock } = active.placement
+      if (!active.draft && (dock === 'bottom' ? dy === 0 : dock === 'floating' ? dx === 0 && dy === 0 : dx === 0)) return
+      const resized = { ...active.bounds }
+      if (dock === 'floating') { resized.width += dx; resized.height += dy }
+      else if (dock === 'bottom') { resized.y += dy; resized.height -= dy }
+      else if (dock === 'right') { resized.x += dx; resized.width -= dx }
+      else resized.width += dx
+      if (dock === id) {
+        if (id === 'bottom') resized.height = constrainDockedPanelSize(id, resized.height / scale) * scale
+        else resized.width = constrainDockedPanelSize(id, resized.width / scale) * scale
+      }
+      const minimum = dock === 'floating' ? undefined : { width: (id === 'right' ? 220 : 180) * scale, height: 140 * scale }
+      active.draft = { ...active.placement, bounds: constrainWindow(resized, area, minimum) }
+    }
   }
 
   function move(event: PointerEvent<HTMLElement>): void {
     const active = gesture.current
-    if (!active) return
-    const dx = event.clientX - active.startX, dy = event.clientY - active.startY
-    if (active.kind === 'move') {
-      if (!draft && Math.abs(dx) + Math.abs(dy) < 4) return
-      setDraft({ dock: 'floating', bounds: constrainWindow({ ...active.bounds, x: active.bounds.x + dx, y: active.bounds.y + dy }, area), maximized: false })
-    } else {
-      const resized = { ...active.bounds }
-      if (current.dock === 'floating') { resized.width += dx; resized.height += dy }
-      else if (current.dock === 'bottom') { resized.y += dy; resized.height -= dy }
-      else if (current.dock === 'right') { resized.x += dx; resized.width -= dx }
-      else resized.width += dx
-      const minimum = current.dock === 'floating' ? undefined : { width: (id === 'right' ? 220 : 180) * scale, height: 140 * scale }
-      setDraft({ ...current, bounds: constrainWindow(resized, area, minimum) })
-    }
+    if (!active || event.pointerId !== active.pointerId) return
+    updateGesture(active, event)
+    if (!active.draft || active.frame !== null) return
+    active.frame = requestAnimationFrame(() => {
+      active.frame = null
+      setDraft(active.draft)
+    })
   }
 
-  function finish(): void {
-    if (gesture.current?.kind === 'resize' && draft && draft.dock === id) {
+  function cancelPointer(event: PointerEvent<HTMLElement>): void {
+    if (gesture.current?.pointerId !== event.pointerId) return
+    releaseGesture()
+    setDraft(null)
+  }
+
+  function finish(event: PointerEvent<HTMLElement>): void {
+    const active = gesture.current
+    if (!active || event.pointerId !== active.pointerId) return
+    // 松手位置可能先于下一帧到达，直接读取本次手势的最终坐标。
+    updateGesture(active, event)
+    const final = active.draft
+    releaseGesture()
+    setDraft(null)
+    if (!final) return
+    if (active.kind === 'resize' && final.dock === id) {
       const store = useWorkspaceStore.getState()
-      if (draft.dock === 'bottom') store.setBottomHeight(draft.bounds.height / scale)
-      else if (id === 'left') store.setLeftWidth(draft.bounds.width / scale)
-      else if (id === 'right') store.setRightWidth(draft.bounds.width / scale)
+      if (final.dock === 'bottom') store.setBottomHeight(final.bounds.height / scale)
+      else if (id === 'left') store.setLeftWidth(final.bounds.width / scale)
+      else if (id === 'right') store.setRightWidth(final.bounds.width / scale)
     }
-    stop(true)
+    const committed = final.dock !== 'floating' && final.dock !== id
+      ? { ...final.bounds, width: final.bounds.width / scale, height: final.bounds.height / scale }
+      : final.bounds
+    useDockingStore.getState().update(id, { ...final, bounds: committed })
   }
 
   function dock(position: DockPosition): void {
@@ -159,7 +198,7 @@ export function DockWindow({ id, title, label, actions, children, footer, onClos
   return <aside ref={ref} className={`workspace-panel dock-window dock-window--${current.dock} panel-${id}`} style={style} aria-label={label} aria-hidden={!panel.open} inert={!panel.open}
     onPointerDownCapture={() => useDockingStore.getState().activate(id)} onFocusCapture={() => useDockingStore.getState().activate(id)}>
     <header className="panel-titlebar dock-window__title" tabIndex={0} aria-label={`移动${title}窗口`}
-      onPointerDown={event => begin(event, 'move')} onPointerMove={move} onPointerUp={finish} onPointerCancel={() => stop(false)} onLostPointerCapture={() => stop(false)}
+      onPointerDown={event => begin(event, 'move')} onPointerMove={move} onPointerUp={finish} onPointerCancel={cancelPointer} onLostPointerCapture={cancelPointer}
       onKeyDown={event => {
         if (event.target !== event.currentTarget || current.dock !== 'floating' || current.maximized || !['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(event.key)) return
         event.preventDefault()
@@ -181,7 +220,7 @@ export function DockWindow({ id, title, label, actions, children, footer, onClos
     <div className="panel-body">{children}</div>
     {footer}
     {!current.maximized && <div role="separator" tabIndex={0} aria-label={`调整${title}窗口大小`} className={`dock-window__resize dock-window__resize--${current.dock}`}
-      onPointerDown={event => begin(event, 'resize')} onPointerMove={move} onPointerUp={finish} onPointerCancel={() => stop(false)} onLostPointerCapture={() => stop(false)}
+      onPointerDown={event => begin(event, 'resize')} onPointerMove={move} onPointerUp={finish} onPointerCancel={cancelPointer} onLostPointerCapture={cancelPointer}
       onKeyDown={event => {
         if (!['ArrowRight', 'ArrowLeft', 'ArrowUp', 'ArrowDown'].includes(event.key)) return
         event.preventDefault()

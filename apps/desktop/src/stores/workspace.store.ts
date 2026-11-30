@@ -48,6 +48,13 @@ function getBottomMaxHeight(): number {
   return Math.max(140, Math.floor(window.innerHeight * 0.5 / (usePreferencesStore.getState().fontSize / 12)))
 }
 
+/** 停靠窗口拖动与保存使用相同的逻辑尺寸范围。 */
+export function constrainDockedPanelSize(panel: 'left' | 'right' | 'bottom', size: number): number {
+  if (panel === 'left') return clamp(size, 180, 380)
+  if (panel === 'right') return clamp(size, 220, 420)
+  return clamp(size, 140, getBottomMaxHeight())
+}
+
 /** 更新旧的默认尺寸，同时保留用户明确调整过尺寸的面板。 */
 export function migrateWorkspaceLayout(stored: unknown, version: number) {
   const previous = (stored ?? {}) as Partial<WorkspaceState>
@@ -81,13 +88,13 @@ export const useWorkspaceStore = create<WorkspaceState>()(
         set((state) => ({ left: { ...state.left, open } })),
       setLeftWidth: (width) =>
         set((state) => ({
-          left: { ...state.left, width: clamp(width, 180, 380) }
+          left: { ...state.left, width: constrainDockedPanelSize('left', width) }
         })),
       setRightOpen: (open) =>
         set((state) => ({ right: { ...state.right, open } })),
       setRightWidth: (width) =>
         set((state) => ({
-          right: { ...state.right, width: clamp(width, 220, 420) }
+          right: { ...state.right, width: constrainDockedPanelSize('right', width) }
         })),
       setBottomOpen: (open) =>
         set((state) => ({ bottom: { ...state.bottom, open } })),
@@ -95,7 +102,7 @@ export const useWorkspaceStore = create<WorkspaceState>()(
         set((state) => ({
           bottom: {
             ...state.bottom,
-            height: clamp(height, 140, getBottomMaxHeight())
+            height: constrainDockedPanelSize('bottom', height)
           }
         })),
       restoreLeft: () =>
