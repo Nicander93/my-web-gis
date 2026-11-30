@@ -17,6 +17,7 @@ interface DockWindowProps {
   footer?: ReactNode
   onClose?(): void
   reserveBottom?: boolean
+  suppressed?: boolean
 }
 
 interface Gesture {
@@ -32,7 +33,7 @@ interface Gesture {
 }
 
 /** 覆盖式窗口：停靠和浮动都不参与地图的布局和生命周期。 */
-export function DockWindow({ id, title, label, actions, children, footer, onClose, titleContent, reserveBottom = false }: DockWindowProps) {
+export function DockWindow({ id, title, label, actions, children, footer, onClose, titleContent, reserveBottom = false, suppressed = false }: DockWindowProps) {
   const ref = useRef<HTMLElement>(null)
   const gesture = useRef<Gesture | null>(null)
   const placement = useDockingStore(state => state.layout[id])
@@ -195,7 +196,7 @@ export function DockWindow({ id, title, label, actions, children, footer, onClos
     emitCommandStatus(`${title}已收起`)
   }
 
-  return <aside ref={ref} className={`workspace-panel dock-window dock-window--${current.dock} panel-${id}`} style={style} aria-label={label} aria-hidden={!panel.open} inert={!panel.open}
+  return <aside ref={ref} className={`workspace-panel dock-window dock-window--${current.dock} panel-${id}`} style={style} aria-label={label} aria-hidden={!panel.open || suppressed} inert={!panel.open || suppressed} data-suppressed={suppressed || undefined}
     onPointerDownCapture={() => useDockingStore.getState().activate(id)} onFocusCapture={() => useDockingStore.getState().activate(id)}>
     <header className="panel-titlebar dock-window__title" tabIndex={0} aria-label={`移动${title}窗口`}
       onPointerDown={event => begin(event, 'move')} onPointerMove={move} onPointerUp={finish} onPointerCancel={cancelPointer} onLostPointerCapture={cancelPointer}

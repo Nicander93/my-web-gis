@@ -34,7 +34,7 @@ export function WorkbenchRibbon({ categories, target, onAdd, quickActions, extra
   }, [active?.id, preview])
   return <section className="workbench-ribbon" aria-label="三维功能区">
     <div className="workbench-ribbon-top">
-      <nav role="tablist" aria-label="三维工作任务" onKeyDown={event => {
+      {!preview && <nav role="tablist" aria-label="三维工作任务" onKeyDown={event => {
         if (event.target !== event.currentTarget && (event.target as HTMLElement).getAttribute('role') !== 'tab') return
         if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return
         const index = categories.findIndex(item => item.id === active?.id)
@@ -44,9 +44,9 @@ export function WorkbenchRibbon({ categories, target, onAdd, quickActions, extra
         event.currentTarget.querySelectorAll<HTMLButtonElement>('button')[next]?.focus()
       }}>
         {categories.map(item => <Button type="text" key={item.id} id={`scene-tab-${item.id}`} role="tab" tabIndex={item.id === active?.id ? 0 : -1} aria-selected={active?.id === item.id} aria-controls="scene-ribbon-tools" onClick={() => useWorkspaceStore.getState().setRibbonCategory(item.id)}>{item.label}</Button>)}
-      </nav>
-      {target && <span className="workbench-context" title={target}>{target}</span>}
-      <div className="workbench-quick">{quickActions}{previewAction}</div>
+      </nav>}
+      {!preview && target && <span className="workbench-context" title={target}>{target}</span>}
+      <div className="workbench-quick">{!preview && quickActions}{previewAction}</div>
     </div>
     {!preview && active && <div id="scene-ribbon-tools" role="tabpanel" aria-labelledby={`scene-tab-${active.id}`} className="workbench-ribbon-commands">
       <div ref={tools} className="ribbon-tool-groups">

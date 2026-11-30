@@ -14,10 +14,11 @@ interface ModelessWindowProps {
   height?: number
   className?: string
   freezeScale?: boolean
+  hidden?: boolean
 }
 
 /** 可复用的非模态桌面窗框；关闭它不会接管或取消业务操作。 */
-export function ModelessWindow({ title, children, onClose, width = 720, height = 440, className = '', freezeScale = false }: ModelessWindowProps) {
+export function ModelessWindow({ title, children, onClose, width = 720, height = 440, className = '', freezeScale = false, hidden = false }: ModelessWindowProps) {
   const scale = usePreferencesStore(state => state.fontSize / 12)
   const frame = useRef<HTMLElement>(null)
   const trigger = useRef(typeof document !== 'undefined' ? document.activeElement : null)
@@ -60,7 +61,7 @@ export function ModelessWindow({ title, children, onClose, width = 720, height =
       : { ...active.bounds, x: active.bounds.x + dx, y: active.bounds.y + dy }, windowArea()))
   }
 
-  return createPortal(<section ref={frame} role="dialog" aria-modal="false" aria-label={title} tabIndex={-1}
+  return createPortal(<section ref={frame} role="dialog" aria-modal="false" aria-label={title} tabIndex={-1} hidden={hidden}
     className={`modeless-window ${className}`.trim()} style={{ left: bounds.x, top: bounds.y, width: bounds.width, height: bounds.height }}
     onPointerDownCapture={event => {
       const control = (event.target as HTMLElement).closest('button,input,textarea,select,[tabindex]')

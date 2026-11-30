@@ -22,10 +22,11 @@ interface Props {
   previewReady?: boolean
   initialSection?: string
   pickedProperties?: Record<string, unknown>
+  hidden?: boolean
 }
 
 /** 非模态、绑定到某个对象的草稿；浏览场景不会改变它编辑的目标。 */
-export function ScenePropertyWindow({ initial, scene, onApply, onClose, onPreview, previewReady = true, initialSection = 'object', pickedProperties = {} }: Props) {
+export function ScenePropertyWindow({ initial, scene, onApply, onClose, onPreview, previewReady = true, initialSection = 'object', pickedProperties = {}, hidden }: Props) {
   const [base, setBase] = useState(() => structuredClone(initial))
   const [draft, setDraft] = useState(() => structuredClone(initial))
   const [section, setSection] = useState(initialSection)
@@ -85,7 +86,7 @@ export function ScenePropertyWindow({ initial, scene, onApply, onClose, onPrevie
     const match = categories.find(item => terms[item.key]?.toLowerCase().includes(words))
     if (match) setSection(match.key)
   }
-  return <PropertyWindow title={`完整属性：${initial.name}`} subtitle={`${initial.type} · ${initial.id}`} dirty={dirty}
+  return <PropertyWindow title={`完整属性：${initial.name}`} subtitle={`${initial.type} · ${initial.id}`} dirty={dirty} hidden={hidden}
     categories={categories} section={section} onSection={setSection} query={query} onQuery={search} onClose={onClose}
     footer={<>{onPreview && <label><Switch aria-label="实时预览" checked={preview} onChange={setPreview} /> 实时预览</label>}<Button disabled={!current} onClick={() => { if (current) { setBase(structuredClone(current)); setDraft(structuredClone(current)); setError(''); setInvalid({}); setRevision(value => value + 1) } }}>重新载入</Button><span /><Button onClick={onClose}>取消</Button><Button disabled={!current || currentLocked || !dirty || Object.values(invalid).some(Boolean)} onClick={() => apply()}>应用</Button><Button type="primary" disabled={!current || currentLocked || Object.values(invalid).some(Boolean)} onClick={() => dirty ? apply(true) : onClose()}>确定</Button></>}>
         {(!current || error) && <Alert type="error" showIcon title={error || '对象已删除，无法应用草稿。'} />}

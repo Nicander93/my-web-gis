@@ -17,15 +17,16 @@ interface Props {
   onClose(): void
   children: ReactNode
   footer: ReactNode
+  hidden?: boolean
 }
 
 /** 非模态窗框；草稿和项目归属仍然由具体功能负责。 */
-export function PropertyWindow({ title, subtitle, dirty, categories, section, onSection, query, onQuery, onClose, children, footer }: Props) {
+export function PropertyWindow({ title, subtitle, dirty, categories, section, onSection, query, onQuery, onClose, children, footer, hidden }: Props) {
   useLayoutEffect(() => dirty ? registerWorkspaceDraft('请先应用或取消完整属性窗口中的编辑。') : undefined, [dirty])
   const frame = useRef<HTMLElement>(null)
   const [offset, setOffset] = useState({ x: 0, y: 0 })
   const drag = useRef<{ x: number; y: number; offset: typeof offset } | null>(null)
-  return <section ref={frame} className="scene-property-window" role="dialog" aria-modal="false" aria-label={title} style={{ marginLeft: offset.x, top: 120 + offset.y }} onKeyDown={event => { if (event.key === 'Escape' && !event.nativeEvent.isComposing && !event.defaultPrevented) { event.stopPropagation(); onClose() } }}>
+  return <section ref={frame} className="scene-property-window" role="dialog" aria-modal="false" aria-label={title} hidden={hidden} style={{ marginLeft: offset.x, top: 120 + offset.y }} onKeyDown={event => { if (event.key === 'Escape' && !event.nativeEvent.isComposing && !event.defaultPrevented) { event.stopPropagation(); onClose() } }}>
     <header onPointerDown={event => {
       if (event.button || (event.target as HTMLElement).closest('button')) return
       event.preventDefault(); event.currentTarget.setPointerCapture(event.pointerId)
