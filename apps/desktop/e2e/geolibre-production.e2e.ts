@@ -32,12 +32,29 @@ test('production assets execute GeoLibre locally and persist a reusable result',
   await panel.getByRole('combobox', { name: '处理工具', exact: true }).selectOption('simplify')
   await panel.getByRole('spinbutton', { name: '简化容差（度）', exact: true }).fill('0.0001')
   await panel.getByLabel('结果图层名称', { exact: true }).fill('生产简化')
-  await panel.getByRole('button', { name: '生成结果图层', exact: true }).click()
+  let release = () => {}
+  const wasmGate = new Promise<void>((resolve) => { release = resolve })
+  await page.route('**/assets/geolibre-cli-*.wasm', async (route) => {
+    await wasmGate
+    await route.continue()
+  })
+  const run = panel.getByRole('button', { name: '生成结果图层', exact: true })
+  try {
+    await run.click()
+    await expect(panel.getByRole('status').filter({ hasText: '正在生成结果图层' })).toBeVisible()
+    await expect(run).toBeDisabled()
+    await expect(panel.getByRole('button', { name: '取消处理', exact: true })).toBeEnabled()
+  } finally {
+    release()
+  }
   const resultRow = page.locator('.layer-name-button').filter({ hasText: '生产简化' })
   await expect(resultRow).toBeVisible({ timeout: 60_000 })
+  await expect(panel.getByRole('status').filter({ hasText: '已生成「生产简化」' })).toBeVisible()
+  await expect(panel.getByRole('button', { name: '查看结果', exact: true })).toBeVisible()
   expect(cliResponses).toEqual([200])
   expect(remote).toEqual([])
   await panel.getByRole('button', { name: '关闭', exact: true }).click()
+  await expect(page.getByRole('complementary', { name: '检查器面板' })).toBeHidden()
   await page.getByRole('button', { name: '撤销', exact: true }).click()
   await expect(resultRow).toHaveCount(0)
   await page.getByRole('button', { name: '重做', exact: true }).click()

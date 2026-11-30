@@ -38,6 +38,17 @@ const scopeLabels: Record<ProcessingScope, string> = {
   selected: '当前选中要素'
 }
 
+type ProcessingPhase = 'idle' | 'preview' | 'check' | 'run' | 'cancelling' | 'cancelled'
+
+const phaseLabels: Record<ProcessingPhase, string> = {
+  idle: '',
+  preview: '正在准备字段预览…',
+  check: '正在检查几何…',
+  run: '正在生成结果图层…',
+  cancelling: '正在取消…',
+  cancelled: '已取消，可以调整参数后重试。'
+}
+
 /** 一条紧凑的空间处理流程；草稿和取消都不会改动源项目。 */
 export function ProcessingDialog({
   onClose,
@@ -112,7 +123,8 @@ export function ProcessingDialog({
     values: unknown[]
     total: number
   } | null>(null)
-  const [busy, setBusy] = useState(false)
+  const [phase, setPhase] = useState<ProcessingPhase>('idle')
+  const busy = phase !== 'idle' && phase !== 'cancelled'
   const [error, setError] = useState('')
   const [success, setSuccess] = useState<{
     text: string
@@ -247,6 +259,7 @@ export function ProcessingDialog({
     setMeasurementUnit(nextTool === 'measure-area' ? 'square-meters' : 'meters')
     setError('')
     setSuccess(null)
+    setPhase('idle')
   }
 
   useEffect(() => {
@@ -263,6 +276,19 @@ export function ProcessingDialog({
   function close(): void {
     controller.current?.abort()
     onClose()
+  }
+
+  function cancel(): void {
+    const current = controller.current
+    if (!current || current.signal.aborted) return
+    setPhase('cancelling')
+    current.abort()
+  }
+
+  function finish(abort: AbortController): void {
+    if (controller.current !== abort) return
+    controller.current = null
+    if (mounted.current) setPhase(abort.signal.aborted ? 'cancelled' : 'idle')
   }
 
   useEffect(() => {
@@ -316,12 +342,14 @@ export function ProcessingDialog({
   }
 
   async function previewField(): Promise<void> {
+    if (controller.current) return
     const abort = new AbortController()
     const version = previewVersion.current
     controller.current = abort
     setError('')
     setPreview(null)
-    setBusy(true)
+    setSuccess(null)
+    setPhase('preview')
     try {
       const result = await processingCommands.preview({
         layerId,
@@ -339,12 +367,12 @@ export function ProcessingDialog({
       if (mounted.current && !abort.signal.aborted)
         setError(reason instanceof Error ? reason.message : '预览失败。')
     } finally {
-      if (mounted.current) setBusy(false)
-      if (controller.current === abort) controller.current = null
+      finish(abort)
     }
   }
 
   async function run(): Promise<void> {
+    if (controller.current) return
     setError('')
     setSuccess(null)
     const abort = new AbortController()
@@ -352,7 +380,7 @@ export function ProcessingDialog({
     try {
       if (tool === 'check-geometry') {
         setGeometryReport(null)
-        setBusy(true)
+        setPhase('check')
         const result = await checkLayerGeometry(layerId, scope, abort.signal)
         if (!mounted.current || abort.signal.aborted) return
         setGeometryReport(result)
@@ -411,7 +439,7 @@ export function ProcessingDialog({
       ) {
         throw new Error('缓冲距离必须大于 0，且不超过 1000 千米。')
       }
-      setBusy(true)
+      setPhase('run')
       const result = await processingCommands.run({
         layerId,
         scope,
@@ -431,8 +459,7 @@ export function ProcessingDialog({
       if (abort.signal.aborted) emitCommandStatus('已取消空间处理')
       else setError(reason instanceof Error ? reason.message : '空间处理失败。')
     } finally {
-      if (mounted.current) setBusy(false)
-      if (controller.current === abort) controller.current = null
+      finish(abort)
     }
   }
 
@@ -457,7 +484,8 @@ export function ProcessingDialog({
         onKeyDown={(event) => {
           if (event.key === 'Escape') {
             event.stopPropagation()
-            close()
+            if (busy) cancel()
+            else close()
           }
           if (!docked && event.key === 'Tab') {
             const items = Array.from(
@@ -1073,11 +1101,6 @@ export function ProcessingDialog({
                 )}
               </section>
             )}
-            {error && (
-              <p className="export-error" role="alert">
-                {error}
-              </p>
-            )}
             {isCheck && geometryReport && (
               <section className="geometry-report" aria-label="几何检查报告">
                 <p role="status">
@@ -1126,28 +1149,36 @@ export function ProcessingDialog({
                 )}
               </section>
             )}
-            {success && (
-              <div className="processing-result" role="status">
-                <p>{success.text}</p>
-                <button
-                  type="button"
-                  className="button-secondary"
-                  onClick={() => {
-                    layerCommands.zoomToLayer(success.layerId)
-                    close()
-                  }}
-                >
-                  查看结果
-                </button>
-              </div>
-            )}
           </div>
+        </div>
+        <div className="processing-feedback">
+          <p className="processing-feedback__status" role="status" aria-atomic="true">
+            <span key={phase}>{phaseLabels[phase] || success?.text}</span>
+          </p>
+          {error && (
+            <p className="export-error" role="alert">
+              {error}
+            </p>
+          )}
+          {success && (
+            <button
+              type="button"
+              className="button-secondary"
+              onClick={() => {
+                layerCommands.zoomToLayer(success.layerId)
+                close()
+              }}
+            >
+              查看结果
+            </button>
+          )}
         </div>
         <footer className="dialog-footer">
           <button
             type="button"
             className="button-secondary"
-            onClick={() => (busy ? controller.current?.abort() : close())}
+            aria-disabled={phase === 'cancelling' || undefined}
+            onClick={busy ? cancel : close}
           >
             {busy ? '取消处理' : '关闭'}
           </button>
@@ -1169,7 +1200,7 @@ export function ProcessingDialog({
             }
             onClick={() => void run()}
           >
-            {busy ? '处理中…' : isCheck ? '检查几何' : '生成结果图层'}
+            {isCheck ? '检查几何' : '生成结果图层'}
           </button>
         </footer>
       </div>

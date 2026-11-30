@@ -78,8 +78,11 @@ export default function App() {
     setAddDataOpen(true)
   })
   const [exportOpen, setExportOpen] = useState(false)
-  const closeProcessing = () =>
+  const closeProcessing = () => {
+    document.getElementById('workbench-menu-view')?.focus({ preventScroll: true })
     useWorkbenchStore.getState().setRightTask('inspector')
+    useWorkspaceStore.getState().setRightOpen(false)
+  }
   const [exportLayerId, setExportLayerId] = useState<string | null>(null)
   const [exportMode, setExportMode] = useState<ExportDialogMode>('export')
   const addServiceLayer = layerContentCommands.addServiceLayer

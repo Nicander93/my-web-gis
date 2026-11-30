@@ -38,6 +38,7 @@ test('real GeoLibre worker preserves typed data, creates one undoable layer and 
   const inputs = before.featuresByDataset[source.datasetId]
   await panel.getByRole('button', { name: '生成结果图层', exact: true }).click()
   await expect(page.locator('.layer-name-button').filter({ hasText: '简化道路' })).toBeVisible({ timeout: 60_000 })
+  await expect(panel.getByRole('status').filter({ hasText: '已生成' })).toBeVisible()
   const after = await snapshot(page)
   expect(after.project.content.layers).toHaveLength(2)
   expect(after.featuresByDataset[source.datasetId]).toEqual(inputs)
@@ -94,7 +95,9 @@ for (const action of ['cancel', 'replace'] as const) test(`${action} during real
   try {
     await panel.getByRole('button', { name: '生成结果图层', exact: true }).click()
     await expect.poll(() => requested, { timeout: 30_000 }).toBe(true)
-    if (action === 'cancel') await panel.getByRole('button', { name: '取消处理', exact: true }).click()
+    await expect(panel.getByRole('status').filter({ hasText: '正在生成结果图层' })).toBeVisible()
+    await expect(panel.getByRole('button', { name: '生成结果图层', exact: true })).toBeDisabled()
+    if (action === 'cancel') await panel.getByRole('button', { name: '取消处理', exact: true }).press('Escape')
     else await page.evaluate(async () => {
     const { projectSession } = await import(performance.getEntriesByType('resource').map(entry => entry.name).filter(name => new URL(name).pathname === '/src/project/project-session.ts').at(-1) ?? '/src/project/project-session.ts')
 
@@ -102,9 +105,17 @@ for (const action of ['cancel', 'replace'] as const) test(`${action} during real
       projectSession.loadSnapshot(projectSession.getSnapshot())
     })
     release()
-    if (action === 'cancel') await expect(panel.getByRole('button', { name: '生成结果图层', exact: true })).toBeEnabled()
-    else await expect(panel).toBeHidden()
+    if (action === 'cancel') {
+      await expect(panel.getByRole('status').filter({ hasText: '已取消' })).toBeVisible()
+      await expect(panel.getByRole('button', { name: '生成结果图层', exact: true })).toBeEnabled()
+      await expect(panel.getByLabel('结果图层名称', { exact: true })).toHaveValue('简化道路')
+    } else await expect(panel).toBeHidden()
     await expect.poll(async () => page.evaluate(async () => (await import('/src/stores/task-log.store.ts')).useTaskLogStore.getState().entries.some(task => task.title === '空间处理' && task.status === 'cancelled'))).toBe(true)
     expect(await snapshot(page)).toEqual(before)
+    if (action === 'cancel') {
+      await panel.getByRole('button', { name: '生成结果图层', exact: true }).click()
+      await expect(panel.getByRole('button', { name: '查看结果', exact: true })).toBeVisible({ timeout: 60_000 })
+      expect((await snapshot(page)).project.content.layers).toHaveLength(2)
+    }
   } finally { release() }
 })
