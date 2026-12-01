@@ -5,7 +5,7 @@ body { font-size: var(--font-size-ui); }
 .window-bar .brand-lockup strong, .window-bar .window-context, .window-bar .project-kind, .workbench-context { font-size: var(--font-size-ui); }
 .window-bar .menu-bar, .window-bar .menu-trigger, .window-bar--native .menu-bar, .window-bar--native .menu-trigger { height: calc(var(--menu-height) - 1px); min-height: calc(var(--menu-height) - 1px); }
 .workbench-ribbon-top { height: var(--tab-height); min-height: var(--tab-height); }
-.workbench-ribbon-commands { height: calc(var(--ribbon-tool-height) + 8px); padding-block: 4px; }
+.workbench-ribbon-commands { height: var(--ribbon-command-row-height, calc(var(--ribbon-tool-height) + 8px)); padding-block: 4px; }
 .workbench-ribbon .toolbar-button, .workbench-ribbon .ribbon-command { font-size: var(--font-size-ui); }
 .ui-button, .menu-trigger, .menu-item, .toolbar-button, .panel-titlebar h2,
 .target-picker, .inspector-row, .form-field, .layer-name, .layer-group-name,

@@ -1,4 +1,10 @@
-.scene3d-workspace { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.scene3d-workspace {
+  --ribbon-command-row-height: calc(var(--ribbon-tool-height) + 8px);
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
 .scene3d-workspace__body { --workspace-right-offset: var(--toolrail-width); }
 .scene3d-workspace .workbench-quick { margin-inline-start: auto; }
 .scene3d-preview-toggle { min-inline-size: 7.25em; }
@@ -150,6 +156,10 @@
 .scene3d-info-tooltip { position: fixed; z-index: 100; width: 260px; padding: 8px 10px; font-size: 11px; font-weight: 400; line-height: 1.6; color: var(--color-text-primary); background: var(--color-panel); border: 1px solid var(--color-border-strong); border-radius: 3px; box-shadow: 0 3px 12px rgb(0 0 0 / .12); pointer-events: none; }
 .scene3d-canvas { position: absolute; inset: 0; min-width: 0; min-height: 0; background: #12202c; }
 .scene3d-canvas__viewport { position: absolute; inset: 0; }
+/* 编辑时由工具行遮住画布上沿，切换预览只改变裁剪范围，Cesium 无需重新分配绘图缓冲区。 */
+.scene3d-workspace:not([data-preview]) .scene3d-canvas__viewport {
+  inset-block-start: calc(-1 * var(--ribbon-command-row-height));
+}
 .scene3d-canvas--drawing .cesium-widget canvas { cursor: crosshair; }
 .scene3d-panel-restore { position: absolute; top: 10px; padding: 6px; background: var(--color-panel); border: 1px solid var(--color-border); }
 .scene3d-panel-restore--left { left: 10px; }

@@ -582,7 +582,7 @@ export function Workspace3D() {
   useEffect(() => subscribeCommandStatus(() => feedback.setState({ command: getCommandStatus(), error: '' })), [feedback])
 
   const DrawingIcon = drawing.kind === 'water' ? Waves : drawing.kind === 'clip' ? Scissors : drawing.kind === 'flatten' ? MoveDown : drawing.kind && isMeasurementKind(drawing.kind) ? Ruler : Shapes
-  return <main className="scene3d-workspace" aria-label="三维场景编辑器">
+  return <main className="scene3d-workspace" aria-label="三维场景编辑器" data-preview={preview || undefined}>
     <SceneRibbon target={group?.name ?? (liveIds.length > 1 ? `${liveIds.length} 个对象` : node?.name ?? '未设置')} commands={commands} preview={preview} onPreview={togglePreview} onUndo={() => history()} onRedo={() => history(true)} onSave={() => { void projectCommands.saveProject() }} canUndo={canUndo} canRedo={canRedo} />
     <div className="scene3d-workspace__body">
       <LeftPanel suppressed={preview} title="场景对象" actions={<><button aria-label="新建场景分组" onClick={() => setCreatingGroup(true)}><FolderPlus size={15} /></button><button aria-label="搜索对象" aria-expanded={searchOpen} onClick={() => { setSearchOpen(!searchOpen); setSearch('') }}><Search size={15} /></button></>} footer={<footer className="scene3d-panel-footer">Ctrl 多选 · Shift 范围 · 拖动整理</footer>}>
