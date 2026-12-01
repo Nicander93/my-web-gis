@@ -13,6 +13,7 @@ export interface CsvConfig {
 export interface CsvConfigDialogProps {
   open: boolean
   csvContent: string
+  busy?: boolean
   onConfirm: (config: CsvConfig) => void
   onCancel: () => void
 }
@@ -22,6 +23,7 @@ const COMMON_CRS = CRS_PRESETS
 export function CsvConfigDialog({
   open,
   csvContent,
+  busy = false,
   onConfirm,
   onCancel
 }: CsvConfigDialogProps) {
@@ -71,7 +73,7 @@ export function CsvConfigDialog({
   const canConfirm = !loading && !error && xField && yField && xField !== yField
 
   function handleConfirm() {
-    if (canConfirm) {
+    if (canConfirm && !busy) {
       onConfirm({ xField, yField, crs: { code: crsCode } })
     }
   }
@@ -87,6 +89,7 @@ export function CsvConfigDialog({
               <select
                 ref={coordinateInput}
                 id="x-field"
+                disabled={busy}
                 value={xField}
                 onChange={(e) => setXField(e.target.value)}
               >
@@ -101,6 +104,7 @@ export function CsvConfigDialog({
               <label htmlFor="y-field">{isGeographicCrsCode(crsCode) ? '纬度 (Y)' : 'Y (米)'}</label>
               <select
                 id="y-field"
+                disabled={busy}
                 value={yField}
                 onChange={(e) => setYField(e.target.value)}
               >
@@ -117,6 +121,7 @@ export function CsvConfigDialog({
               <label htmlFor="crs">坐标系</label>
               <select
                 id="crs"
+                disabled={busy}
                 value={crsCode}
                 onChange={(e) => setCrsCode(e.target.value)}
               >
@@ -193,7 +198,7 @@ export function CsvConfigDialog({
             </div>
           )}
 
-          {!canConfirm && (xField || yField) && (
+          {(!xField || !yField || xField === yField) && (xField || yField) && (
             <div className="csv-config-warning">
               <AlertCircle size={16} />
               <span>
@@ -205,13 +210,13 @@ export function CsvConfigDialog({
         </div>
 
         <div className="dialog-footer">
-          <button className="button-secondary" onClick={onCancel}>
+          <button className="button-secondary" disabled={busy} onClick={onCancel}>
             返回
           </button>
           <button
             className="button-primary"
             onClick={handleConfirm}
-            disabled={!canConfirm || preview.validRows === 0}
+            disabled={busy || !canConfirm || preview.validRows === 0}
           >
             确认 ({preview.validRows} 个有效记录)
           </button>

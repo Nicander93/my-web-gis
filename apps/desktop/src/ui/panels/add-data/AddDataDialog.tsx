@@ -54,6 +54,7 @@ export function AddDataDialog({
   const [activeTab, setActiveTab] = useState<'file' | 'service'>('file')
   const [step, setStep] = useState<DialogStep>('select')
   const [loading, setLoading] = useState(false)
+  const [readCancelled, setReadCancelled] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [parseResult, setParseResult] = useState<ImportResult | null>(null)
   const [pendingDxf, setPendingDxf] = useState<{
@@ -92,18 +93,11 @@ export function AddDataDialog({
     }
     const unsubscribe = useProjectStore.subscribe(state => {
       if (open && (state.project.metadata.id !== openedProjectId.current || state.projectEpoch !== openedProjectEpoch.current)) {
-        parseGeneration.current++
-        parseController.current?.abort()
-        setLoading(false)
-        setParseResult(null)
-        setPendingCsv(null)
-        setPendingDxf(null)
-        setPendingShapefile(null)
-        setStep('select')
+        resetFileSelection()
         setError('读取期间工程已改变，结果未导入；请重新打开添加数据窗口')
       }
     })
-    return () => { unsubscribe(); parseGeneration.current++; parseController.current?.abort() }
+    return () => { unsubscribe(); invalidateRead() }
   }, [open])
 
   useEffect(() => {
@@ -112,10 +106,22 @@ export function AddDataDialog({
 
   if (!open) return null
 
-  function handleClose() {
+  function invalidateRead() {
     parseGeneration.current++
     parseController.current?.abort()
+    parseController.current = null
+  }
+
+  function cancelRead() {
+    invalidateRead()
     setLoading(false)
+    setReadCancelled(true)
+  }
+
+  function resetFileSelection() {
+    invalidateRead()
+    setLoading(false)
+    setReadCancelled(false)
     setStep('select')
     setParseResult(null)
     setPendingDxf(null)
@@ -124,24 +130,17 @@ export function AddDataDialog({
     setSelectedShapefileLayers(new Set())
     setSelectedDxfLayers(new Set())
     setSelectedCrs('EPSG:4326')
-    setGeoJsonCrs('auto')
     setError(null)
+  }
+
+  function handleClose() {
+    resetFileSelection()
+    setGeoJsonCrs('auto')
     onClose()
   }
 
   function handleCancel() {
-    parseGeneration.current++
-    parseController.current?.abort()
-    setLoading(false)
-    setStep('select')
-    setParseResult(null)
-    setPendingDxf(null)
-    setPendingShapefile(null)
-    setPendingCsv(null)
-    setSelectedShapefileLayers(new Set())
-    setSelectedDxfLayers(new Set())
-    setSelectedCrs('EPSG:4326')
-    setError(null)
+    resetFileSelection()
   }
 
   function handleConfirm() {
@@ -170,13 +169,14 @@ export function AddDataDialog({
     shapefileOptions?: { selectedLayers?: string[] },
     csvConfig?: CsvConfig
   ) {
+    if (!isCurrentRead(parseGeneration.current)) return
     parseController.current?.abort()
     const controller = new AbortController()
     parseController.current = controller
     const generation = ++parseGeneration.current
-    if (!isCurrentRead(generation)) return
     setParseResult(null)
     setError(null)
+    setReadCancelled(false)
     setLoading(true)
 
     try {
@@ -273,16 +273,22 @@ export function AddDataDialog({
       }
 
       setParseResult(result)
+      setPendingDxf(null)
+      setPendingShapefile(null)
+      setPendingCsv(null)
       setStep('confirm')
     } catch (err) {
       if (isCurrentRead(generation)) setError(err instanceof Error ? err.message : String(err))
     } finally {
-      if (parseGeneration.current === generation) setLoading(false)
+      if (parseGeneration.current === generation) {
+        parseController.current = null
+        setLoading(false)
+      }
     }
   }
 
   async function handleDxfConfigConfirm() {
-    if (!pendingDxf) return
+    if (!pendingDxf || parseController.current) return
 
     const selectedLayers = Array.from(selectedDxfLayers)
     if (selectedLayers.length === 0) {
@@ -291,16 +297,14 @@ export function AddDataDialog({
     }
 
     const crs: CrsInfo = { code: selectedCrs }
-    const generation = parseGeneration.current + 1
     await parseFile(pendingDxf.source, 'dxf', pendingDxf.fileName, {
       crs,
       selectedLayers
     })
-    if (parseGeneration.current === generation) setPendingDxf(null)
   }
 
   async function handleShapefileLayersConfirm() {
-    if (!pendingShapefile) return
+    if (!pendingShapefile || parseController.current) return
 
     const selectedLayers = Array.from(selectedShapefileLayers)
     if (selectedLayers.length === 0) {
@@ -308,7 +312,6 @@ export function AddDataDialog({
       return
     }
 
-    const generation = parseGeneration.current + 1
     await parseFile(
       pendingShapefile.source,
       'shapefile',
@@ -316,7 +319,6 @@ export function AddDataDialog({
       undefined,
       { selectedLayers }
     )
-    if (parseGeneration.current === generation) setPendingShapefile(null)
   }
 
   function toggleShapefileLayer(layerName: string) {
@@ -362,8 +364,7 @@ export function AddDataDialog({
   }
 
   async function handleCsvConfigConfirm(config: CsvConfig) {
-    if (!pendingCsv) return
-    const generation = parseGeneration.current + 1
+    if (!pendingCsv || parseController.current) return
     await parseFile(
       pendingCsv.source,
       'csv',
@@ -372,12 +373,10 @@ export function AddDataDialog({
       undefined,
       config
     )
-    if (parseGeneration.current === generation) setPendingCsv(null)
   }
 
   function handleCsvConfigCancel() {
-    setPendingCsv(null)
-    setStep('select')
+    resetFileSelection()
   }
 
   async function handlePickFile() {
@@ -385,8 +384,8 @@ export function AddDataDialog({
       browserFileInput.current?.click()
       return
     }
+    const generation = parseGeneration.current
     try {
-      const generation = parseGeneration.current
       const path = await pickFile([
         { name: 'GeoJSON', extensions: ['geojson', 'json'] },
         { name: 'Shapefile', extensions: ['zip'] },
@@ -398,24 +397,21 @@ export function AddDataDialog({
       if (!path || !isCurrentRead(generation)) return
       await parseSources([path])
     } catch (reason) {
-      setError(
+      if (isCurrentRead(generation)) setError(
         reason instanceof Error ? reason.message : '无法打开文件选择窗口。'
       )
     }
   }
 
   async function parseSources(sources: Array<string | File>): Promise<void> {
-    if (!sources.length) return
+    if (!sources.length || !isCurrentRead(parseGeneration.current)) return
+    resetFileSelection()
+    setActiveTab('file')
     const name = (source: string | File) => typeof source === 'string' ? source.replaceAll('\\', '/').split('/').pop() || 'imported' : source.name
     if (sources.length === 1) {
       await parseFile(sources[0], detectFileType(name(sources[0])), name(sources[0]))
       return
     }
-    parseGeneration.current++
-    parseController.current?.abort()
-    setLoading(false)
-    setParseResult(null)
-    setStep('select')
     setError('一次请选择一个文件；SHP ZIP 中的多个图层可一起导入。')
   }
 
@@ -445,6 +441,7 @@ export function AddDataDialog({
       title={step === 'select-csv-config' ? 'CSV 坐标' : '添加数据'}
       onClose={handleClose}
       busy={loading}
+      onCancelBusy={cancelRead}
       className="data-source-dialog"
     >
       <input
@@ -474,8 +471,12 @@ export function AddDataDialog({
         </span>
       </div>
 
-      {loading && <div className="import-cancel-read"><Spin size="small" /><span role="status">正在读取并后台解析文件…</span><Button onClick={handleCancel}>取消读取</Button>
-        <span>读取完成后仍需确认；取消不会写入项目。</span></div>}
+      {(loading || readCancelled) && <div className="import-cancel-read">
+        {loading && <Spin size="small" />}
+        <span role="status">{loading ? '正在读取并解析文件…' : '已取消读取，可以重试。'}</span>
+        {loading && <Button onClick={cancelRead}>取消读取</Button>}
+      </div>}
+      {error && <div className="import-error" role="alert">{error}</div>}
 
       {step === 'select' && (
         <div className="data-source-layout">
@@ -483,6 +484,7 @@ export function AddDataDialog({
             <Button variant="ghost"
               className={`dialog-tab ${activeTab === 'file' ? 'active' : ''}`}
               onClick={() => setActiveTab('file')}
+              disabled={loading}
             >
               <FileText size={14} />
               本地文件
@@ -490,6 +492,7 @@ export function AddDataDialog({
             <Button variant="ghost"
               className={`dialog-tab ${activeTab === 'service' ? 'active' : ''}`}
               onClick={() => setActiveTab('service')}
+              disabled={loading}
             >
               <Upload size={14} />
               地图服务
@@ -535,7 +538,7 @@ export function AddDataDialog({
                   onClick={handlePickFile}
                   disabled={loading}
                 >
-                  {loading ? '解析中...' : '选择文件'}
+                  选择文件
                 </Button>
                 <p className="file-drop-formats">
                   支持格式: GeoJSON (.geojson, .json), Shapefile (.zip), DXF
@@ -553,11 +556,6 @@ export function AddDataDialog({
               />
             )}
 
-            {error && (
-              <div className="import-error">
-                <strong>导入失败:</strong> {error}
-              </div>
-            )}
           </div>
         </div>
       )}
@@ -578,6 +576,7 @@ export function AddDataDialog({
                 </p>
                 <select
                   value={selectedCrs}
+                  disabled={loading}
                   onChange={(e) => setSelectedCrs(e.target.value)}
                   className="crs-select"
                 >
@@ -600,11 +599,12 @@ export function AddDataDialog({
                 </p>
 
                 <div className="selector-actions">
-                  <Button variant="ghost" className="button-link" onClick={selectAllDxfLayers}>
+                  <Button variant="ghost" className="button-link" disabled={loading} onClick={selectAllDxfLayers}>
                     全选
                   </Button>
                   <Button
                     variant="ghost" className="button-link"
+                    disabled={loading}
                     onClick={deselectAllDxfLayers}
                   >
                     取消全选
@@ -616,6 +616,7 @@ export function AddDataDialog({
                     <label key={layerName} className="layer-checkbox-item">
                       <input
                         type="checkbox"
+                        disabled={loading}
                         checked={selectedDxfLayers.has(layerName)}
                         onChange={() => toggleDxfLayer(layerName)}
                       />
@@ -627,7 +628,7 @@ export function AddDataDialog({
             </div>
           </div>
           <div className="dialog-footer">
-            <Button className="button-secondary" onClick={handleCancel}>
+            <Button className="button-secondary" disabled={loading} onClick={handleCancel}>
               取消
             </Button>
             <Button
@@ -635,7 +636,7 @@ export function AddDataDialog({
               onClick={handleDxfConfigConfirm}
               disabled={loading || selectedDxfLayers.size === 0}
             >
-              {loading ? '导入中...' : `导入 ${selectedDxfLayers.size} 个图层`}
+              {`导入 ${selectedDxfLayers.size} 个图层`}
             </Button>
           </div>
         </>
@@ -657,12 +658,14 @@ export function AddDataDialog({
               <div className="selector-actions">
                 <Button
                   variant="ghost" className="button-link"
+                  disabled={loading}
                   onClick={selectAllShapefileLayers}
                 >
                   全选
                 </Button>
                 <Button
                   variant="ghost" className="button-link"
+                  disabled={loading}
                   onClick={deselectAllShapefileLayers}
                 >
                   取消全选
@@ -674,6 +677,7 @@ export function AddDataDialog({
                   <label key={layerName} className="layer-checkbox-item">
                     <input
                       type="checkbox"
+                      disabled={loading}
                       checked={selectedShapefileLayers.has(layerName)}
                       onChange={() => toggleShapefileLayer(layerName)}
                     />
@@ -684,7 +688,7 @@ export function AddDataDialog({
             </div>
           </div>
           <div className="dialog-footer">
-            <Button className="button-secondary" onClick={handleCancel}>
+            <Button className="button-secondary" disabled={loading} onClick={handleCancel}>
               取消
             </Button>
             <Button
@@ -692,9 +696,7 @@ export function AddDataDialog({
               onClick={handleShapefileLayersConfirm}
               disabled={loading || selectedShapefileLayers.size === 0}
             >
-              {loading
-                ? '导入中...'
-                : `导入 ${selectedShapefileLayers.size} 个图层`}
+              {`导入 ${selectedShapefileLayers.size} 个图层`}
             </Button>
           </div>
         </>
@@ -704,6 +706,7 @@ export function AddDataDialog({
         <CsvConfigDialog
           open={true}
           csvContent={pendingCsv.content}
+          busy={loading}
           onConfirm={handleCsvConfigConfirm}
           onCancel={handleCsvConfigCancel}
         />

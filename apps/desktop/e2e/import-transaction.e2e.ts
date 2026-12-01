@@ -36,7 +36,7 @@ test('real worker parses one file, preserves data and commits one undoable impor
 test('cancel and project replacement terminate pending workers without importing late results', async ({ page }) => {
   let release!: () => void
   const gate = new Promise<void>(resolve => { release = resolve })
-  await page.route('**/services/import.worker.ts*', async route => { await gate; await route.continue().catch(() => {}) })
+  await page.route(/import\.worker(?:[.-]|$)/, async route => { await gate; await route.continue().catch(() => {}) })
   const before = await snapshot(page)
   await upload(page, 'cancelled')
   await page.getByRole('button', { name: '取消读取', exact: true }).click()
@@ -56,6 +56,48 @@ test('cancel and project replacement terminate pending workers without importing
   await expect(page.getByRole('dialog')).toContainText('读取期间工程已改变')
   await expect(page.getByRole('button', { name: '确认导入', exact: true })).toHaveCount(0)
   expect(await snapshot(page)).toEqual(replacement)
+})
+
+test('取消与失败后保留 CSV 坐标配置，重试可以完成导入', async ({ page }) => {
+  await page.locator('input[type=file]').setInputFiles({
+    name: 'retry.csv',
+    mimeType: 'text/csv',
+    buffer: Buffer.from('code,x,y\n0007,116,39\n0008,117,40')
+  })
+  const dialog = page.getByRole('dialog', { name: 'CSV 坐标', exact: true })
+  const confirm = dialog.getByRole('button', { name: '确认 (2 个有效记录)', exact: true })
+  await expect(confirm).toBeEnabled()
+  const longitude = dialog.getByLabel('经度 (X)', { exact: true })
+  await expect(longitude).toHaveValue('x')
+  const workerUrl = /import\.worker(?:[.-]|$)/
+
+  let release = () => {}
+  const gate = new Promise<void>(resolve => { release = resolve })
+  await page.route(workerUrl, async route => {
+    await gate
+    await route.continue().catch(() => {})
+  })
+  try {
+    await confirm.click()
+    const cancel = dialog.getByRole('button', { name: '取消读取', exact: true })
+    await expect(cancel).toBeVisible()
+    await expect(longitude).toBeDisabled()
+    await cancel.press('Escape')
+    await expect(dialog.getByRole('status')).toContainText('已取消读取')
+    await expect(longitude).toHaveValue('x')
+    await expect(confirm).toBeEnabled()
+  } finally {
+    release()
+    await page.unroute(workerUrl)
+  }
+  await page.route(workerUrl, route => route.abort('failed'), { times: 1 })
+  await confirm.click()
+  await expect(dialog.getByRole('alert')).toBeVisible()
+  await expect(longitude).toHaveValue('x')
+  await expect(confirm).toBeEnabled()
+  await confirm.click()
+  await page.getByRole('button', { name: '确认导入', exact: true }).click()
+  await expect(page.locator('.layer-name-button')).toHaveText(['retry'])
 })
 
 test('large GeoJSON and CSV preview/parse use real workers while the main thread remains responsive', async ({ page }) => {
