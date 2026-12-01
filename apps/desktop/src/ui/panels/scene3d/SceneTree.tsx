@@ -56,7 +56,11 @@ export const SceneTree = memo(function SceneTree({ scene, search, selectedIds, s
   function renderNode(node: CesiumSceneNode) {
     const Icon = icons[node.type], state = states[node.id], effective = getCesiumSceneNodeState(scene, node)
     const groupHidden = !getCesiumSceneGroupState(scene, node.groupId).visible
-    return <li key={node.id} onContextMenu={event => { event.preventDefault(); actions.current.onContext(node.id, event.clientX, event.clientY) }} className={`scene3d-layer-row${selectedIds.includes(node.id) ? ' scene3d-layer-row--selected' : ''}${!effective.visible ? ' scene3d-layer-row--hidden' : ''}`} onDragOver={effective.locked ? undefined : allowDrop} onDrop={effective.locked ? undefined : event => drop(event, node.groupId, node.id)}>
+    return <li key={node.id} onContextMenu={event => {
+      event.preventDefault()
+      event.currentTarget.querySelector<HTMLButtonElement>('.scene3d-layer-row__select')?.focus({ preventScroll: true })
+      actions.current.onContext(node.id, event.clientX, event.clientY)
+    }} className={`scene3d-layer-row${selectedIds.includes(node.id) ? ' scene3d-layer-row--selected' : ''}${!effective.visible ? ' scene3d-layer-row--hidden' : ''}`} onDragOver={effective.locked ? undefined : allowDrop} onDrop={effective.locked ? undefined : event => drop(event, node.groupId, node.id)}>
       <input type="checkbox" aria-label={`显示${node.name}`} checked={node.visible} disabled={groupHidden} title={groupHidden ? '父文件夹已隐藏' : undefined} onChange={event => actions.current.onVisible([node.id], event.target.checked)} />
       <button className="scene3d-layer-row__select" draggable={!effective.locked} title={node.name} aria-pressed={selectedIds.includes(node.id)} onDragStart={event => {
         const ids = selectedIds.includes(node.id) ? selectedIds : [node.id]
@@ -78,7 +82,11 @@ export const SceneTree = memo(function SceneTree({ scene, search, selectedIds, s
         const folded = !query && !!collapsed[group.id], effective = getCesiumSceneGroupState(scene, group.id)
         const descendantIds = getCesiumSceneDescendantIds(scene, group.id)
         return <section key={group.id} className={`scene3d-scene-group${selectedGroup === group.id ? ' scene3d-scene-group--selected' : ''}`} aria-label={`分组 ${group.name}`}>
-          <div className="scene3d-scene-group__header" onContextMenu={event => { event.preventDefault(); actions.current.onContext(group.id, event.clientX, event.clientY, true) }} onDragOver={effective.locked ? undefined : allowDrop} onDrop={effective.locked ? undefined : event => drop(event, group.id)}>
+          <div className="scene3d-scene-group__header" onContextMenu={event => {
+            event.preventDefault()
+            event.currentTarget.querySelector<HTMLButtonElement>('.scene3d-scene-group__name')?.focus({ preventScroll: true })
+            actions.current.onContext(group.id, event.clientX, event.clientY, true)
+          }} onDragOver={effective.locked ? undefined : allowDrop} onDrop={effective.locked ? undefined : event => drop(event, group.id)}>
             <button aria-label={`${folded ? '展开' : '收起'}分组${group.name}`} aria-expanded={!folded} onClick={() => setCollapsed({ ...collapsed, [group.id]: !folded })}>{folded ? <ChevronRight size={14} /> : <ChevronDown size={14} />}</button>
             <input type="checkbox" aria-label={`显示分组${group.name}`} checked={group.visible} onChange={event => actions.current.onGroupVisible(group.id, event.target.checked)} />
             <button className="scene3d-scene-group__name" draggable={!effective.locked} onDragStart={event => { event.stopPropagation(); event.dataTransfer.setData('application/x-scene3d-group', group.id) }} aria-pressed={selectedGroup === group.id} onClick={() => actions.current.onGroup(group.id)}><Folder size={15} aria-hidden="true" /><strong>{group.name}</strong><span>{descendantIds.length}</span>{effective.locked && <LockKeyhole size={12} aria-label="已锁定" />}</button>

@@ -4,14 +4,19 @@ import { Button } from './Button'
 import { X } from 'lucide-react'
 import { constrainWindow, type WindowBounds } from '@/stores/docking-layout'
 import { usePreferencesStore } from '@/stores/preferences.store'
+import { captureFocusReturnTarget } from './menu-focus'
 import './modeless-window.css'
 
 interface ModelessWindowProps {
   title: string
+  subtitle?: string
   children: ReactNode
+  footer?: ReactNode
   onClose(): void
+  closeLabel?: string
   width?: number
   height?: number
+  minimumSize?: Pick<WindowBounds, 'width' | 'height'>
   className?: string
   freezeScale?: boolean
   hidden?: boolean
@@ -24,6 +29,7 @@ interface WindowGesture {
   startY: number
   bounds: WindowBounds
   area: ReturnType<typeof windowArea>
+  minimumSize: ModelessWindowProps['minimumSize']
   resize: boolean
   pendingFrame: number | null
   clientX: number
@@ -31,11 +37,13 @@ interface WindowGesture {
 }
 
 /** 可复用的非模态桌面窗框；关闭它不会接管或取消业务操作。 */
-export function ModelessWindow({ title, children, onClose, width = 720, height = 440, className = '', freezeScale = false, hidden = false }: ModelessWindowProps) {
+export function ModelessWindow({ title, subtitle, children, footer, onClose, closeLabel = `关闭${title}`,
+  width = 720, height = 440, minimumSize, className = '', freezeScale = false, hidden = false }: ModelessWindowProps) {
   const scale = usePreferencesStore(state => state.fontSize / 12)
   const frame = useRef<HTMLElement>(null)
-  const trigger = useRef(typeof document !== 'undefined' ? document.activeElement : null)
-  const [bounds, setBounds] = useState(() => constrainWindow({ x: (window.innerWidth - width * scale) / 2, y: 140 * scale, width: width * scale, height: height * scale }, windowArea()))
+  const [trigger] = useState(() => typeof document !== 'undefined' ? captureFocusReturnTarget() : null)
+  const constrain = useCallback((value: WindowBounds) => constrainWindow(value, windowArea(), minimumSize), [minimumSize])
+  const [bounds, setBounds] = useState(() => constrain({ x: (window.innerWidth - width * scale) / 2, y: 140 * scale, width: width * scale, height: height * scale }))
   const previousScale = useRef(scale)
   const gesture = useRef<WindowGesture | null>(null)
 
@@ -54,8 +62,8 @@ export function ModelessWindow({ title, children, onClose, width = 720, height =
 
   const cancelGesture = useCallback(() => {
     const active = endGesture()
-    if (active?.resize) setBounds(constrainWindow(active.bounds, windowArea()))
-  }, [endGesture])
+    if (active?.resize) setBounds(constrain(active.bounds))
+  }, [constrain, endGesture])
 
   useLayoutEffect(() => {
     if (hidden) cancelGesture()
@@ -67,14 +75,15 @@ export function ModelessWindow({ title, children, onClose, width = 720, height =
     previousScale.current = scale
     if (ratio === 1) return
     cancelGesture()
-    setBounds(value => constrainWindow({ x: value.x + value.width * (1 - ratio) / 2, y: value.y + value.height * (1 - ratio) / 2, width: value.width * ratio, height: value.height * ratio }, windowArea()))
-  }, [scale, freezeScale, cancelGesture])
+    setBounds(value => constrain({ x: value.x + value.width * (1 - ratio) / 2, y: value.y + value.height * (1 - ratio) / 2, width: value.width * ratio, height: value.height * ratio }))
+  }, [scale, freezeScale, cancelGesture, constrain])
 
   useLayoutEffect(() => {
-    frame.current?.focus({ preventScroll: true })
+    const section = frame.current
+    section?.focus({ preventScroll: true })
     const resize = () => {
       cancelGesture()
-      setBounds(value => constrainWindow(value, windowArea()))
+      setBounds(constrain)
     }
     const escape = (event: KeyboardEvent) => {
       if (event.key !== 'Escape' || event.isComposing || !gesture.current) return
@@ -89,10 +98,14 @@ export function ModelessWindow({ title, children, onClose, width = 720, height =
       endGesture()
       window.removeEventListener('resize', resize)
       window.removeEventListener('keydown', escape, true)
-      const target = trigger.current
-      if (target instanceof HTMLElement && target.isConnected) target.focus({ preventScroll: true })
+      // 等待确认框一同卸载，避免它的焦点边界挡住返回操作。
+      queueMicrotask(() => {
+        if (!section?.isConnected && trigger?.isConnected && document.activeElement === document.body) {
+          trigger.focus({ preventScroll: true })
+        }
+      })
     }
-  }, [cancelGesture, endGesture])
+  }, [cancelGesture, constrain, endGesture, trigger])
 
   function start(event: PointerEvent<HTMLElement>, resize: boolean) {
     if (event.button !== 0 || gesture.current || (event.target as HTMLElement).closest('button')) return
@@ -101,7 +114,7 @@ export function ModelessWindow({ title, children, onClose, width = 720, height =
     event.currentTarget.setPointerCapture(event.pointerId)
     gesture.current = {
       pointerId: event.pointerId, target: event.currentTarget,
-      startX: event.clientX, startY: event.clientY, bounds, area: windowArea(), resize,
+      startX: event.clientX, startY: event.clientY, bounds, area: windowArea(), minimumSize, resize,
       pendingFrame: null, clientX: event.clientX, clientY: event.clientY,
     }
     if (!resize && frame.current) frame.current.style.willChange = 'transform'
@@ -157,19 +170,23 @@ export function ModelessWindow({ title, children, onClose, width = 720, height =
         event.preventDefault()
         if (gesture.current) return
         const step = event.shiftKey ? 20 : 5
-        setBounds(value => constrainWindow({ ...value, x: value.x + (event.key === 'ArrowRight' ? step : event.key === 'ArrowLeft' ? -step : 0), y: value.y + (event.key === 'ArrowDown' ? step : event.key === 'ArrowUp' ? -step : 0) }, windowArea()))
+        setBounds(value => constrain({ ...value, x: value.x + (event.key === 'ArrowRight' ? step : event.key === 'ArrowLeft' ? -step : 0), y: value.y + (event.key === 'ArrowDown' ? step : event.key === 'ArrowUp' ? -step : 0) }))
       }}>
-      <h2>{title}</h2>
-      <Button variant="icon" aria-label={`关闭${title}`} title={`关闭${title}`} onClick={onClose}><X size={15} /></Button>
+      <div className="modeless-window__title">
+        <h2>{title}</h2>
+        {subtitle && <small>{subtitle}</small>}
+      </div>
+      <Button variant="icon" aria-label={closeLabel} title={closeLabel} onClick={onClose}><X size={15} /></Button>
     </header>
     <div className="modeless-window__body">{children}</div>
+    {footer && <footer>{footer}</footer>}
     <div className="modeless-window__resize" role="separator" tabIndex={0} aria-label={`调整${title}窗口大小`}
       onPointerDown={event => start(event, true)} {...pointerEvents}
       onKeyDown={event => {
         if (!event.key.startsWith('Arrow')) return
         event.preventDefault()
         if (gesture.current) return
-        setBounds(value => constrainWindow({ ...value, width: value.width + (event.key === 'ArrowRight' ? 10 : event.key === 'ArrowLeft' ? -10 : 0), height: value.height + (event.key === 'ArrowDown' ? 10 : event.key === 'ArrowUp' ? -10 : 0) }, windowArea()))
+        setBounds(value => constrain({ ...value, width: value.width + (event.key === 'ArrowRight' ? 10 : event.key === 'ArrowLeft' ? -10 : 0), height: value.height + (event.key === 'ArrowDown' ? 10 : event.key === 'ArrowUp' ? -10 : 0) }))
       }} />
   </section>, document.body)
 }
@@ -180,7 +197,7 @@ function gestureBounds(active: WindowGesture, clientX: number, clientY: number) 
   const { bounds } = active
   return constrainWindow(active.resize
     ? { ...bounds, width: bounds.width + dx, height: bounds.height + dy }
-    : { ...bounds, x: bounds.x + dx, y: bounds.y + dy }, active.area)
+    : { ...bounds, x: bounds.x + dx, y: bounds.y + dy }, active.area, active.minimumSize)
 }
 
 function windowArea() {

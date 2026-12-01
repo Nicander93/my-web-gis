@@ -143,18 +143,25 @@ test('real import logs, error filtering, clipboard and separate diagnostics keep
   expect(await snapshot(page)).toEqual(before)
 })
 
-test('log cancellation terminates a real import and clearing preserves active tasks', async ({ page }) => {
+test('log cancellation terminates a real import and clearing preserves active tasks', async ({ page, context }) => {
   await page.getByRole('button', { name: /^二维地图/ }).click()
   await open(page, '任务中心')
   let release!: () => void
   const gate = new Promise<void>(resolve => { release = resolve })
-  await page.route('**/services/import.worker.ts*', async route => { await gate; await route.continue().catch(() => {}) })
+  let workerRequested!: () => void
+  const workerStarted = new Promise<void>(resolve => { workerRequested = resolve })
+  await context.route(/\/io\/import\.worker\.ts(?:\?|$)/, async route => {
+    workerRequested()
+    await gate
+    await route.continue().catch(() => {})
+  })
   const before = await snapshot(page)
   try {
     await page.evaluate(async () => {
       const { importGeoJson } = await import('/src/io/import.ts')
       void importGeoJson(new File(['{"type":"Point","coordinates":[116,39]}'], 'pending.json')).catch(() => {})
     })
+    await workerStarted
     const tasks = page.getByRole('dialog', { name: '任务中心' })
     await expect(tasks.getByRole('button', { name: '取消任务', exact: true })).toBeVisible()
     await tasks.getByRole('button', { name: '清空已结束记录', exact: true }).click()

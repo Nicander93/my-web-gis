@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
+import { rememberMenuFocusOrigin } from '@/ui/components/menu-focus'
 
 interface LayerPopupMenuProps {
   x: number
@@ -29,6 +30,7 @@ export function LayerPopupMenu({ x, y, label, onClose, children }: LayerPopupMen
   useEffect(() => {
     const node = ref.current
     const origin = document.activeElement
+    if (node && origin instanceof HTMLElement) rememberMenuFocusOrigin(node, origin)
     ref.current?.querySelector<HTMLButtonElement>('button:not(:disabled)')?.focus()
     function handlePointer(event: MouseEvent): void {
       if (!ref.current?.contains(event.target as Node)) closeRef.current()
