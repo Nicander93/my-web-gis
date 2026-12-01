@@ -1,8 +1,8 @@
-import { useLayoutEffect, useRef, useState } from 'react'
+import { useLayoutEffect, useState, type ReactNode } from 'react'
 import { registerWorkspaceDraft } from '@/stores/workspace-drafts'
-import type { ReactNode } from 'react'
 import { Button, Input, Menu } from 'antd'
-import { X } from 'lucide-react'
+import { EditorDialog } from './EditorDialog'
+import { ModelessWindow } from './ModelessWindow'
 import './property-window.css'
 
 interface Props {
@@ -20,28 +20,31 @@ interface Props {
   hidden?: boolean
 }
 
+const minimumSize = { width: 340, height: 300 }
+
 /** 非模态窗框；草稿和项目归属仍然由具体功能负责。 */
 export function PropertyWindow({ title, subtitle, dirty, categories, section, onSection, query, onQuery, onClose, children, footer, hidden }: Props) {
-  useLayoutEffect(() => dirty ? registerWorkspaceDraft('请先应用或取消完整属性窗口中的编辑。') : undefined, [dirty])
-  const frame = useRef<HTMLElement>(null)
-  const [offset, setOffset] = useState({ x: 0, y: 0 })
-  const drag = useRef<{ x: number; y: number; offset: typeof offset } | null>(null)
-  return <section ref={frame} className="scene-property-window" role="dialog" aria-modal="false" aria-label={title} hidden={hidden} style={{ marginLeft: offset.x, top: 120 + offset.y }} onKeyDown={event => { if (event.key === 'Escape' && !event.nativeEvent.isComposing && !event.defaultPrevented) { event.stopPropagation(); onClose() } }}>
-    <header onPointerDown={event => {
-      if (event.button || (event.target as HTMLElement).closest('button')) return
-      event.preventDefault(); event.currentTarget.setPointerCapture(event.pointerId)
-      drag.current = { x: event.clientX, y: event.clientY, offset }
-    }} onPointerMove={event => {
-      const start = drag.current
-      if (!start) return
-      const bounds = frame.current!.getBoundingClientRect()
-      const margin = Math.max(0, (window.innerWidth - bounds.width) / 2 - 12)
-      setOffset({ x: Math.max(-margin, Math.min(margin, start.offset.x + event.clientX - start.x)), y: Math.max(-64, Math.min(window.innerHeight - bounds.height - 132, start.offset.y + event.clientY - start.y)) })
-    }} onPointerUp={() => { drag.current = null }} onPointerCancel={() => { drag.current = null }} onLostPointerCapture={() => { drag.current = null }}>
-      <div><strong>{title}</strong><small>{subtitle}{dirty ? ' · 未应用' : ''}</small></div><Button type="text" aria-label="关闭完整属性" icon={<X size={15} />} onClick={onClose} />
-    </header>
-    <div className="scene-property-window__search"><Input.Search aria-label="搜索属性字段" placeholder="搜索字段名称或 API 名称" value={query} onChange={event => onQuery(event.target.value)} allowClear />{query && <small>当前分类：{categories.find(item => item.key === section)?.label}</small>}</div>
-    <div className="scene-property-window__body"><Menu selectedKeys={[section]} items={categories} onClick={({ key }) => onSection(key)} /><div className="scene-property-window__fields">{children}</div></div>
-    <footer>{footer}</footer>
-  </section>
+  useLayoutEffect(() => dirty ? registerWorkspaceDraft('请先应用或取消完整属性窗口中的编辑。', undefined, 'property') : undefined, [dirty])
+  const [confirmDiscard, setConfirmDiscard] = useState(false)
+
+  function requestClose() {
+    if (dirty) setConfirmDiscard(true)
+    else onClose()
+  }
+
+  return <>
+    <ModelessWindow title={title} subtitle={dirty ? `${subtitle} · 未应用` : subtitle}
+      className="scene-property-window" closeLabel="关闭完整属性" width={670} height={514}
+      minimumSize={minimumSize} hidden={hidden} footer={footer} onClose={requestClose}>
+      <div className="scene-property-window__search"><Input.Search aria-label="搜索属性字段" placeholder="搜索字段名称或 API 名称" value={query} onChange={event => onQuery(event.target.value)} allowClear />{query && <small>当前分类：{categories.find(item => item.key === section)?.label}</small>}</div>
+      <div className="scene-property-window__body"><Menu selectedKeys={[section]} items={categories} onClick={({ key }) => onSection(key)} /><div className="scene-property-window__fields">{children}</div></div>
+    </ModelessWindow>
+    {confirmDiscard && <EditorDialog title="放弃属性修改？" onClose={() => setConfirmDiscard(false)}>
+      <div className="dialog-body"><p>关闭完整属性窗口会丢弃尚未应用的修改。</p></div>
+      <footer className="dialog-footer">
+        <Button type="primary" onClick={() => setConfirmDiscard(false)}>继续编辑</Button>
+        <Button danger onClick={onClose}>放弃修改</Button>
+      </footer>
+    </EditorDialog>}
+  </>
 }

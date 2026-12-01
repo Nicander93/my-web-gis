@@ -372,6 +372,7 @@ export function Workspace3D() {
     if ((inspectorSection === 'style' && !['graphic', 'geojson', '3dtiles'].includes(inspectorNode?.type ?? '')) || (inspectorSection === 'source' && (!inspectorNode || inspectorNode.type === 'graphic' || inspectorNode.type === 'water'))) setInspectorSection('object')
   }, [inspectorNode?.id, inspectorNode?.type, inspectorSection])
   function openContext(id: string, x: number, y: number, isGroup = false): void {
+    if (unfinishedWork) { report(new Error(unfinishedWork)); return }
     if (isGroup) selectGroup(id)
     else if (!liveIds.includes(id)) select(id)
     setContext({ x, y })
@@ -500,9 +501,23 @@ export function Workspace3D() {
   function showProperties(section: SceneInspectorSection): void { endToolSession(); setInspectorSection(section); setInspectorTab('object'); useWorkspaceStore.getState().setRightOpen(true) }
   function showScene(): void { endToolSession(); setInspectorTab('scene'); useWorkspaceStore.getState().setRightOpen(true) }
   function openFullProperties(): void {
-    if (!inspectorDefinition) return
+    if (inspectorDefinition) openSceneProperties(inspectorDefinition, pinned ? pinnedTarget?.properties : pickedProperties)
+  }
+  function canOpenProperties(): boolean {
+    if (unfinishedWork) { report(new Error(unfinishedWork)); return false }
+    try { assertNoWorkspaceDrafts('property'); return true } catch (reason) { report(reason); return false }
+  }
+  function openSceneProperties(definition: CesiumSceneNode, properties?: Record<string, unknown>): void {
+    if (!canOpenProperties()) return
     endToolSession()
-    setPropertyTarget({ node: structuredClone(inspectorDefinition), epoch: projectEpoch, properties: structuredClone(pinned ? pinnedTarget?.properties : pickedProperties) })
+    setFolderPropertyTarget(null)
+    setPropertyTarget({ node: structuredClone(definition), epoch: projectEpoch, properties: structuredClone(properties) })
+  }
+  function openFolderProperties(id: string): void {
+    if (!canOpenProperties()) return
+    endToolSession()
+    setPropertyTarget(null)
+    setFolderPropertyTarget({ id, epoch: projectEpoch })
   }
   function toggleInspector(tab: 'object' | 'scene'): void {
     endToolSession()
@@ -648,8 +663,8 @@ export function Workspace3D() {
     {context && <LayerPopupMenu x={context.x} y={context.y} label="对象菜单" onClose={() => setContext(null)}>
       <div className="scene3d-context-title">{group?.name ?? (liveIds.length > 1 ? `${liveIds.length} 个对象` : node?.name)}</div>
       <MenuItem icon={Table2} label="对象属性" onClick={() => { showProperties('object'); setContext(null) }} />
-      {definition && <MenuItem icon={Maximize2} label="完整属性" onClick={() => { endToolSession(); setPropertyTarget({ node: structuredClone(definition), epoch: projectEpoch, properties: structuredClone(pickedProperties) }); setContext(null) }} />}
-      {group && <MenuItem icon={Maximize2} label="完整属性" onClick={() => { endToolSession(); setFolderPropertyTarget({ id: group.id, epoch: projectEpoch }); setContext(null) }} />}
+      {definition && <MenuItem icon={Maximize2} label="完整属性" onClick={() => { setContext(null); openSceneProperties(definition, pickedProperties) }} />}
+      {group && <MenuItem icon={Maximize2} label="完整属性" onClick={() => { setContext(null); openFolderProperties(group.id) }} />}
       {node && <>
         <MenuItem icon={LocateFixed} label="定位" disabled={states[node.id]?.state !== 'ready'} onClick={() => { locate(node.id); setContext(null) }} />
         {(node.type === 'graphic' || node.type === 'geojson' || node.type === '3dtiles') && <MenuItem icon={Palette} label={node.type === '3dtiles' ? '瓦片样式' : '样式与标注'} onClick={() => { showProperties('style'); setContext(null) }} />}

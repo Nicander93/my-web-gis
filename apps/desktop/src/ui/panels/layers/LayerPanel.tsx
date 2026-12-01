@@ -256,6 +256,7 @@ export function LayerPanel({ searchOpen, onCloseSearch }: LayerPanelProps) {
         }}
         onContextMenu={(event) => {
           event.preventDefault()
+          event.currentTarget.querySelector<HTMLButtonElement>('.layer-name-button')?.focus({ preventScroll: true })
           openMenuFor(layer.id, event.clientX, event.clientY)
         }}
       >
@@ -368,6 +369,7 @@ export function LayerPanel({ searchOpen, onCloseSearch }: LayerPanelProps) {
           onContextMenu={(event) => {
             event.preventDefault()
             setMenu(null)
+            event.currentTarget.querySelector<HTMLButtonElement>('button[aria-haspopup="menu"]')?.focus({ preventScroll: true })
             setGroupMenu({ group, x: event.clientX, y: event.clientY })
           }}
           onDragOver={(event) => event.preventDefault()}

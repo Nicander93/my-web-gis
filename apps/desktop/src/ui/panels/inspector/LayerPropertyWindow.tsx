@@ -19,13 +19,22 @@ import { CRS_PRESETS } from '@desktop-webgis/vector-io'
 import { assignSourceCrs } from './source-crs'
 import { useCartographyEditor } from './useCartographyEditor'
 import { processingToolName } from '@/ui/panels/processing/processing-tools'
+import { emitCommandStatus } from '@/platform/command-status'
+import { assertNoWorkspaceDrafts } from '@/stores/workspace-drafts'
 
 /** 宿主在明确打开的那一刻记录目标和代次，绝不在选择变化时记录。 */
 export function LayerPropertyWindowHost() {
   const epoch = useProjectStore(state => state.projectEpoch)
   const [target, setTarget] = useState<{ kind: 'layer' | 'folder'; id: string; epoch: number; revision: number } | null>(null)
   useEffect(() => {
-    const open = (event: Event) => { const request = (event as CustomEvent<PropertyWindowRequest>).detail; setTarget({ ...request, epoch: useProjectStore.getState().projectEpoch, revision: Date.now() }) }
+    const open = (event: Event) => {
+      try { assertNoWorkspaceDrafts('property') } catch (error) {
+        if (error instanceof Error) emitCommandStatus(error.message)
+        return
+      }
+      const request = (event as CustomEvent<PropertyWindowRequest>).detail
+      setTarget({ ...request, epoch: useProjectStore.getState().projectEpoch, revision: Date.now() })
+    }
     window.addEventListener(propertyWindowEvent, open)
     return () => window.removeEventListener(propertyWindowEvent, open)
   }, [])
