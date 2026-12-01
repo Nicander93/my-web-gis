@@ -190,7 +190,7 @@ export default function App() {
     emitCommandStatus(`已导入 ${result.layers.length} 个图层，共 ${total} 个要素${warnings ? `，有 ${warnings} 个警告` : ''}；可一步撤销`)
   }
 
-  function handleAddServiceLayers(layers: ServiceLayerAddRequest[]): void {
+  function handleAddServiceLayers(layers: ServiceLayerAddRequest[]): boolean {
     let added = 0
     for (const layer of layers) {
       const result = addServiceLayer(layer)
@@ -225,6 +225,7 @@ export default function App() {
     emitCommandStatus(
       added > 0 ? `已添加 ${added} 个服务图层` : '未添加服务图层'
     )
+    return added > 0
   }
 
   return (

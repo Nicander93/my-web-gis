@@ -85,6 +85,12 @@ export function buildCapabilitiesRequestUrl(
   options: BuildCapabilitiesRequestOptions
 ): string {
   const url = new URL(shareableUrl)
+  for (const name of [...url.searchParams.keys()]) {
+    const key = name.toUpperCase()
+    if (key === 'SERVICE' || key === 'REQUEST' || (key === 'VERSION' && options.version)) {
+      url.searchParams.delete(name)
+    }
+  }
   url.searchParams.set('SERVICE', options.service)
   url.searchParams.set('REQUEST', 'GetCapabilities')
   if (options.version) {

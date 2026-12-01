@@ -30,7 +30,7 @@ interface AddDataDialogProps {
   onClose: () => void
   onImport: (result: ImportResult) => void
   /** P15：添加选中的服务图层（连接失败时不会被调用）。 */
-  onAddServiceLayers?: (layers: ServiceLayerAddRequest[]) => void
+  onAddServiceLayers?: (layers: ServiceLayerAddRequest[]) => boolean
 }
 
 type DialogStep =
@@ -94,6 +94,7 @@ export function AddDataDialog({
     const unsubscribe = useProjectStore.subscribe(state => {
       if (open && (state.project.metadata.id !== openedProjectId.current || state.projectEpoch !== openedProjectEpoch.current)) {
         resetFileSelection()
+        setActiveTab('file')
         setError('读取期间工程已改变，结果未导入；请重新打开添加数据窗口')
       }
     })
@@ -550,8 +551,9 @@ export function AddDataDialog({
             {activeTab === 'service' && (
               <ServiceConnectPanel
                 onAddLayers={(layers: ServiceLayerAddRequest[]) => {
-                  onAddServiceLayers?.(layers)
+                  if (!isCurrentRead(parseGeneration.current) || !onAddServiceLayers?.(layers)) return false
                   handleClose()
+                  return true
                 }}
               />
             )}
