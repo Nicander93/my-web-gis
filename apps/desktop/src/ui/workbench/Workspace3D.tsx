@@ -581,7 +581,15 @@ export function Workspace3D() {
     function onHistory(event: KeyboardEvent): void {
       if (event.defaultPrevented || event.isComposing) return
       if (event.target instanceof HTMLElement && (event.target.closest('[role="dialog"]') || event.target.closest('input,textarea,select,[contenteditable="true"],[role="menu"]'))) return
-      if (event.key === 'Escape') { if (preview) togglePreview(); else { endToolSession(); notify('已退出当前工具') }; return }
+      if (event.key === 'Escape') {
+        if (event.repeat) return
+        if (preview) togglePreview()
+        else {
+          endToolSession()
+          notify('已退出当前工具')
+        }
+        return
+      }
       if (preview) return
       if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'y') { event.preventDefault(); handleAction.current('redo') }
       if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'z') { event.preventDefault(); handleAction.current(event.shiftKey ? 'redo' : 'undo') }

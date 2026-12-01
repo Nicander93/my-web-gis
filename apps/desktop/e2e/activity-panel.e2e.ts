@@ -22,6 +22,55 @@ test.beforeEach(async ({ page, context }) => {
   await page.goto('/')
 })
 
+test('floating window cancels an active move or resize before Escape closes it', async ({ page }) => {
+  await page.getByRole('button', { name: /^二维地图/ }).click()
+  await open(page, '任务中心')
+  const tasks = page.getByRole('dialog', { name: '任务中心' })
+  const header = tasks.getByLabel('移动任务中心窗口', { exact: true })
+  const resize = tasks.getByRole('separator', { name: '调整任务中心窗口大小' })
+  const before = (await tasks.boundingBox())!
+  const titleBar = (await header.boundingBox())!
+
+  await page.mouse.move(titleBar.x + 50, titleBar.y + 12)
+  await page.mouse.down()
+  await page.mouse.move(titleBar.x + 50, titleBar.y - 30, { steps: 8 })
+  await expect.poll(async () => (await tasks.boundingBox())?.y).toBeCloseTo(before.y - 42)
+  await page.keyboard.down('Escape')
+  await page.keyboard.down('Escape')
+  await page.keyboard.up('Escape')
+  await page.mouse.up()
+  await expect.poll(() => tasks.boundingBox()).toEqual(before)
+
+  const corner = (await resize.boundingBox())!
+  const x = corner.x + corner.width / 2
+  const y = corner.y + corner.height / 2
+  await resize.evaluate(element => {
+    element.addEventListener('gotpointercapture', event => {
+      if (event instanceof PointerEvent) element.setAttribute('data-test-pointer-id', String(event.pointerId))
+    }, { once: true })
+  })
+  await page.mouse.move(x, y)
+  await page.mouse.down()
+  await page.mouse.move(x - 35, y - 25, { steps: 8 })
+  await expect.poll(async () => (await tasks.boundingBox())?.width).toBeCloseTo(before.width - 35)
+  const pointerId = Number(await resize.getAttribute('data-test-pointer-id'))
+  expect(pointerId).toBeGreaterThan(0)
+  await resize.dispatchEvent('pointercancel', { pointerId: pointerId + 1, bubbles: true })
+  await expect.poll(async () => (await tasks.boundingBox())?.width).toBeCloseTo(before.width - 35)
+  await resize.dispatchEvent('pointercancel', { pointerId, bubbles: true })
+  await page.mouse.up()
+  await expect.poll(() => tasks.boundingBox()).toEqual(before)
+
+  await page.mouse.move(x, y)
+  await page.mouse.down()
+  await page.mouse.move(x - 35, y - 25, { steps: 8 })
+  await page.mouse.up()
+  await expect.poll(async () => (await tasks.boundingBox())?.width).toBeCloseTo(before.width - 35)
+  await expect.poll(async () => (await tasks.boundingBox())?.height).toBeCloseTo(before.height - 25)
+  await page.keyboard.press('Escape')
+  await expect(tasks).toHaveCount(0)
+})
+
 test('task and diagnostic windows coexist without resetting attribute-table state', async ({ page }) => {
   await page.getByRole('button', { name: /^二维地图/ }).click()
   await importRows(page, 'panel-state')

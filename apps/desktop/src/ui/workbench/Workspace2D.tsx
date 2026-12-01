@@ -57,6 +57,7 @@ export function Workspace2D({
           'input, textarea, select, [contenteditable]:not([contenteditable="false"]), [role="dialog"], [role="menu"]'
         ))) return
       if (event.key === 'Escape') {
+        if (event.repeat) return
         if (cancelMapOperation()) {
           event.preventDefault()
           emitCommandStatus('已取消当前操作；已完成的修改可通过撤销恢复')
