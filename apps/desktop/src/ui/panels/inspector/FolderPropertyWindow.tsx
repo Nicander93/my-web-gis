@@ -11,7 +11,7 @@ import { useProjectStore } from '@/project/project.store'
 import { updateScene } from '@/ui/panels/scene3d/scene3d-commands'
 
 /** 文件夹设置不会用一份过期的树快照替换成员和顺序。 */
-export function FolderPropertyWindow({ id, scene3d = false, onClose }: { id: string; scene3d?: boolean; onClose(): void }) {
+export function FolderPropertyWindow({ id, scene3d = false, hidden, onClose }: { id: string; scene3d?: boolean; hidden?: boolean; onClose(): void }) {
   const project = useProjectStore(state => state.project)
   const epoch = useState(() => useProjectStore.getState().projectEpoch)[0]
   const current = scene3d ? project.content.scene?.groups?.find(group => group.id === id) : requireMapContent(project).groups?.find(group => group.id === id)
@@ -44,7 +44,7 @@ export function FolderPropertyWindow({ id, scene3d = false, onClose }: { id: str
   }
   const matches = (text: string) => !query || text.toLowerCase().includes(query.toLowerCase())
   const patch = (value: Partial<LayerGroup & CesiumSceneGroup>) => setDraft({ ...draft, ...value })
-  return <PropertyWindow title={`完整属性：${title}`} subtitle={`文件夹 · ${id}`} dirty={dirty} categories={[{ key: 'general', label: '文件夹' }]} section="general" onSection={() => {}} query={query} onQuery={setQuery} onClose={onClose} footer={<><Button disabled={!current} onClick={() => { setBase(structuredClone(current)); setDraft(structuredClone(current)); setError('') }}>重新载入</Button><span /><Button onClick={onClose}>取消</Button><Button disabled={!current || !dirty} onClick={() => apply()}>应用</Button><Button type="primary" disabled={!current} onClick={() => dirty ? apply(true) : onClose()}>确定</Button></>}>
+  return <PropertyWindow title={`完整属性：${title}`} subtitle={`文件夹 · ${id}`} dirty={dirty} hidden={hidden} categories={[{ key: 'general', label: '文件夹' }]} section="general" onSection={() => {}} query={query} onQuery={setQuery} onClose={onClose} footer={<><Button disabled={!current} onClick={() => { setBase(structuredClone(current)); setDraft(structuredClone(current)); setError('') }}>重新载入</Button><span /><Button onClick={onClose}>取消</Button><Button disabled={!current || !dirty} onClick={() => apply()}>应用</Button><Button type="primary" disabled={!current} onClick={() => dirty ? apply(true) : onClose()}>确定</Button></>}>
     {(error || !current) && <Alert type="error" title={error || '文件夹已删除。'} />}
     {matches('名称 name') && <label className="scene-property-window__field"><span>文件夹名称<small>name</small></span><Input aria-label="文件夹名称" value={draft.name} onChange={event => patch({ name: event.target.value })} /></label>}
     {matches('显示 visible') && <label className="scene-property-window__field"><span>显示文件夹<small>visible</small></span><Switch aria-label="显示文件夹" checked={draft.visible} onChange={visible => patch({ visible })} /></label>}

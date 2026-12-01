@@ -87,8 +87,15 @@ export class GraphicLayer extends BaseLayer {
   }
   removeGraphic(id: string): void { if (this.editing?.id === id) this.editing.cancel(); this.graphics.delete(id); this.selected.delete(id); const nativeId = this.nativeIds.get(id); if (nativeId) this.source?.entities.removeById(nativeId); this.nativeIds.delete(id); this.viewer?.scene.requestRender() }
   setSelected(ids: readonly string[]): void {
-    this.selected.clear(); ids.forEach(id => this.selected.add(id))
-    this.allGraphics.forEach(graphic => this.renderGraphic(graphic))
+    const next = new Set(ids)
+    const changed = [...this.selected].filter(id => !next.has(id))
+    for (const id of next) if (!this.selected.has(id)) changed.push(id)
+    this.selected.clear()
+    for (const id of next) this.selected.add(id)
+    for (const id of changed) {
+      const graphic = this.graphics.get(id)
+      if (graphic) this.renderGraphic(graphic)
+    }
   }
   toJSON(): GraphicNode[] { return this.allGraphics.map(graphic => graphic.toJSON()) }
   /** 诊断使用的原生属性值，不会把可变的 Cesium 对象暴露出去。 */

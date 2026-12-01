@@ -386,6 +386,7 @@ export class CesiumSceneRuntime {
   }
   cancelGraphicEditing(): void { const editing = this.graphicEditing; this.graphicEditing = undefined; editing?.cancel(); this.layers.pickingEnabled = true }
   setSelected(ids: readonly string[]): void {
+    if (ids.length === this.selectedIds.length && ids.every((id, index) => id === this.selectedIds[index])) return
     this.selectedIds = [...ids]
     this.layers.layers.forEach(layer => this.applySelection(layer))
   }
@@ -408,6 +409,7 @@ export class CesiumSceneRuntime {
   cancelDraw(): void { const drawing = this.drawing; this.drawing = undefined; drawing?.cancel(); this.layers.pickingEnabled = true }
   async setTransientGraphic(graphic?: GraphicNode): Promise<void> {
     if (this.destroyed) throw new Error('CesiumSceneRuntime 已销毁')
+    if (!graphic && !this.transientGraphic) return
     const revision = ++this.transientRevision
     this.transientGraphic?.destroy(); this.transientGraphic = undefined
     if (!graphic) { this.viewer.scene.requestRender(); return }
