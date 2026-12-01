@@ -4,7 +4,7 @@ import { featuresToCsv, pointsToCoordinateCsv, type CrsPresetCode } from '@deskt
 export type ExportFormat = 'geojson' | 'csv' | 'coordinate-csv'
 export type CoordinateExportCrs = CrsPresetCode
 
-/** 打开保存对话框之前先序列化导出快照；导出的坐标不会进入项目 store。 */
+/** 将导出快照转换为文件内容，并保持项目坐标独立。 */
 export function serializeVectorExport(features: GisFeature[], format: ExportFormat, targetCrs: CoordinateExportCrs): { content: string; extension: string } {
   if (!features.length) throw new Error('当前导出范围没有要素。')
   if (format === 'geojson') return { content: stringifyGeoJson(features), extension: 'geojson' }

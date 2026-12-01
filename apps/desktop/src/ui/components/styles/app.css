@@ -1874,6 +1874,14 @@ button:disabled {
   margin: 8px 0 0;
 }
 
+.export-feedback {
+  margin: 4px 24px 8px;
+  font-size: 12px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.export-feedback:empty { display: none; }
+
 .export-empty {
   margin: 8px 0;
   color: var(--muted-fg, #656d76);
