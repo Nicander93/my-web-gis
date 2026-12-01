@@ -1,13 +1,13 @@
 import { layerContentCommands } from '@/commands/layer-content.commands'
 import { useFeaturesByDataset } from '@/project/datasets/feature-data'
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { EditorDialog } from '@/ui/components/EditorDialog'
 import { inferLayerStyleKind, type GisFeature } from '@desktop-webgis/project'
 import {
-  serializeVectorExport,
   type ExportFormat,
   type CoordinateExportCrs
 } from './serializeVectorExport'
+import { prepareVectorExport } from './export-worker'
 import { CRS_PRESETS } from '@desktop-webgis/vector-io'
 import { useProjectStore } from '@/project/project.store'
 import { useLayerViewStore } from '@/stores/layer-view.store'
@@ -25,6 +25,12 @@ import {
 } from './exportScopes'
 
 export type { ExportFormat } from './serializeVectorExport'
+
+const phaseMessage = {
+  choosing: '请选择保存位置。',
+  preparing: '正在准备导出文件…',
+  writing: '正在写入文件…'
+}
 
 interface ExportDialogProps {
   open: boolean
@@ -69,7 +75,10 @@ export function ExportDialog({
   const [format, setFormat] = useState<ExportFormat>('geojson')
   const [coordinateCrs, setCoordinateCrs] =
     useState<CoordinateExportCrs>('EPSG:4326')
-  const [busy, setBusy] = useState(false)
+  const job = useRef<AbortController | null>(null)
+  const [phase, setPhase] = useState<keyof typeof phaseMessage | null>(null)
+  const busy = phase !== null
+  const [feedback, setFeedback] = useState('')
   const [error, setError] = useState<string | null>(null)
 
   useEffect(() => {
@@ -77,13 +86,18 @@ export function ExportDialog({
       setScope('all')
       setFormat('geojson')
       setCoordinateCrs('EPSG:4326')
-      setBusy(false)
+      setPhase(null)
+      setFeedback('')
       setError(null)
+    }
+    return () => {
+      job.current?.abort()
+      job.current = null
     }
   }, [open, targetLayerId])
 
   const counts = useMemo(() => {
-    if (!layer) {
+    if (!open || !layer) {
       return { all: 0, 'layer-filter': 0, selection: 0, 'table-result': 0 }
     }
     return countExportScopes({
@@ -92,16 +106,14 @@ export function ExportDialog({
       selection,
       tableView: tableView ?? defaultTableView()
     })
-  }, [layer, allFeatures, selection, tableView])
+  }, [open, layer, allFeatures, selection, tableView])
 
   const currentCount = counts[scope]
 
   if (!open) return null
 
   function handleClose(): void {
-    // Cancel must not change Dirty — we never touch the store on close.
     setError(null)
-    setBusy(false)
     onClose()
   }
 
@@ -117,6 +129,7 @@ export function ExportDialog({
   }
 
   async function handleExport(): Promise<void> {
+    if (job.current) return
     if (!layer) {
       setError('请先选择图层')
       return
@@ -127,43 +140,62 @@ export function ExportDialog({
       emitCommandStatus('服务图层不支持矢量导出')
       return
     }
-    const snapshot = takeSnapshot()
-    if (snapshot.length === 0) {
+    if (currentCount === 0) {
       setError('当前导出范围为 0 个要素，未生成文件。')
       emitCommandStatus('导出取消：范围为空')
       return
     }
 
-    setBusy(true)
+    const controller = new AbortController()
+    job.current = controller
     setError(null)
+    setFeedback('')
     try {
-      const serialized = serializeVectorExport(snapshot, format, coordinateCrs)
-      const isCsv = serialized.extension === 'csv'
+      // 记录点击时的不可变查询视图，原生选择器返回后仍按它导出。
+      const request = { query: { scope, layer, allFeatures, selection, tableView }, format, coordinateCrs }
+      function prepare() {
+        setPhase('preparing')
+        return prepareVectorExport(request, controller.signal)
+      }
+      // 点坐标导出先检查几何和字段冲突，再让用户选择文件位置。
+      const coordinates = format === 'coordinate-csv' ? await prepare() : undefined
+      if (controller.signal.aborted) return
+      const extension = format === 'geojson' ? 'geojson' : 'csv'
       const suffix =
         format === 'coordinate-csv' ? `_${coordinateCrs.replace(':', '-')}` : ''
-      const defaultName = `${layer.name || 'layer'}${suffix}.${serialized.extension}`
+      const defaultName = `${layer.name || 'layer'}${suffix}.${extension}`
+      setPhase('choosing')
       const path = await pickSaveFile({
         title: '导出数据',
         defaultPath: defaultName,
-        filters: isCsv
+        filters: extension === 'csv'
           ? [{ name: 'CSV', extensions: ['csv'] }]
           : [{ name: 'GeoJSON', extensions: ['geojson', 'json'] }]
       })
+      if (controller.signal.aborted) return
       if (!path) {
-        // User cancelled save dialog — Dirty unchanged.
-        emitCommandStatus('已取消导出')
-        setBusy(false)
+        setFeedback('已取消选择保存位置，可继续导出。')
         return
       }
-
+      const serialized = coordinates ?? await prepare()
+      if (controller.signal.aborted) return
+      setPhase('writing')
       await writeTextFile(path, serialized.content)
-      emitCommandStatus(`已导出 ${snapshot.length} 个要素 → ${path}`)
-      handleClose()
+      if (!controller.signal.aborted) {
+        emitCommandStatus(`已导出 ${serialized.count} 个要素 → ${path}`)
+        handleClose()
+      }
     } catch (err) {
+      if (controller.signal.aborted) return
       const message = err instanceof Error ? err.message : String(err)
       setError(`导出失败：${message}`)
       emitCommandStatus('导出失败')
-      setBusy(false)
+    } finally {
+      if (job.current === controller) {
+        job.current = null
+        setPhase(null)
+        if (controller.signal.aborted) setFeedback('已取消准备文件，可继续导出。')
+      }
     }
   }
 
@@ -217,7 +249,7 @@ export function ExportDialog({
               图层：<strong>{layer.name}</strong>
             </p>
 
-            <fieldset className="export-fieldset">
+            <fieldset className="export-fieldset" disabled={busy}>
               <legend>导出范围</legend>
               {(Object.keys(EXPORT_SCOPE_LABELS) as ExportScope[]).map(
                 (key) => (
@@ -246,7 +278,7 @@ export function ExportDialog({
             </fieldset>
 
             {mode === 'export' && (
-              <fieldset className="export-fieldset">
+              <fieldset className="export-fieldset" disabled={busy}>
                 <legend>导出格式</legend>
                 <label className="export-radio">
                   <input
@@ -331,19 +363,20 @@ export function ExportDialog({
                 当前范围无要素，不会生成文件或图层。
               </p>
             ) : null}
-            {error ? <p className="export-error">{error}</p> : null}
           </>
         )}
       </div>
 
+      <p className="export-feedback" role="status">{phase ? phaseMessage[phase] : feedback}</p>
+      {error && <p className="export-error export-feedback" role="alert">{error}</p>}
       <footer className="dialog-footer">
         <button
           type="button"
           className="button-secondary"
-          onClick={handleClose}
-          disabled={busy}
+          onClick={phase === 'preparing' ? () => job.current?.abort() : handleClose}
+          disabled={busy && phase !== 'preparing'}
         >
-          取消
+          {phase === 'preparing' ? '取消准备' : '取消'}
         </button>
         {mode === 'copy' ? (
           <button
@@ -362,7 +395,7 @@ export function ExportDialog({
             onClick={() => void handleExport()}
             disabled={!layer || busy || currentCount === 0}
           >
-            {busy ? '导出中…' : '导出'}
+            导出
           </button>
         )}
       </footer>

@@ -31,76 +31,64 @@ export const EXPORT_SCOPE_LABELS: Record<ExportScope, string> = {
   'table-result': '当前表格结果'
 }
 
-export function resolveExportFeatures(args: {
+function queryTableRows(rows: GisFeature[], tableView: TableViewState, selectedIds: ReadonlySet<string>): GisFeature[] {
+  if (tableView.selectedOnly) rows = rows.filter(feature => selectedIds.has(feature.id))
+  const query = tableView.searchQuery.trim().toLowerCase()
+  return query
+    ? rows.filter(feature => Object.values(feature.properties).some(value => String(value ?? '').toLowerCase().includes(query)))
+    : rows
+}
+
+export interface ExportRowsQuery {
   scope: ExportScope
   layer: Layer
   allFeatures: GisFeature[]
   selection: SelectionState
   tableView: TableViewState
-}): GisFeature[] {
+}
+
+/** 保留当前查询的行引用，供已拥有独立数据的后台任务读取。 */
+export function selectExportRows(args: ExportRowsQuery): GisFeature[] {
   const { scope, layer, allFeatures, selection, tableView } = args
+  if (scope === 'all') return allFeatures
   const filtered = applyFieldFilter(allFeatures, layer.filter)
+  const selectedIds = new Set(selection.layerId === layer.id ? selection.featureIds : [])
 
   let rows: GisFeature[]
   switch (scope) {
-    case 'all':
-      rows = allFeatures
-      break
     case 'layer-filter':
       rows = filtered
       break
     case 'selection': {
-      const ids =
-        selection.layerId === layer.id ? new Set(selection.featureIds) : new Set<string>()
-      // S is already converged to S∩F by the store; still filter against F for safety.
-      rows = filtered.filter((f) => ids.has(f.id))
+      rows = filtered.filter((f) => selectedIds.has(f.id))
       break
     }
     case 'table-result': {
-      rows = filtered
-      if (tableView.selectedOnly) {
-        const ids =
-          selection.layerId === layer.id ? new Set(selection.featureIds) : new Set<string>()
-        rows = rows.filter((f) => ids.has(f.id))
-      }
-      if (tableView.searchQuery.trim()) {
-        const q = tableView.searchQuery.trim().toLowerCase()
-        rows = rows.filter((feature) =>
-          Object.values(feature.properties).some((value) =>
-            String(value ?? '')
-              .toLowerCase()
-              .includes(q)
-          )
-        )
-      }
-      if (tableView.sortField) {
-        rows = sortFeatures(rows, [
+      rows = sortFeatures(queryTableRows(filtered, tableView, selectedIds), tableView.sortField
+        ? [
           { field: tableView.sortField, direction: tableView.sortDirection }
-        ])
-      } else {
-        rows = sortFeatures(rows, [])
-      }
+        ] : [])
       break
     }
-    default:
-      rows = allFeatures
   }
 
-  // 快照要做深拷贝，之后的编辑不会改动导出内容。
-  return cloneValue(rows)
+  return rows
 }
 
-export function countExportScopes(args: {
-  layer: Layer
-  allFeatures: GisFeature[]
-  selection: SelectionState
-  tableView: TableViewState
-}): ExportScopeCounts {
+/** 复制操作的快照独立于源图层，后续可作为新图层编辑。 */
+export function resolveExportFeatures(args: ExportRowsQuery): GisFeature[] {
+  return cloneValue(selectExportRows(args))
+}
+
+export function countExportScopes(args: Omit<ExportRowsQuery, 'scope'>): ExportScopeCounts {
+  const { layer, allFeatures, selection, tableView } = args
+  const filtered = applyFieldFilter(allFeatures, layer.filter)
+  const selectedIds = new Set(selection.layerId === layer.id ? selection.featureIds : [])
   return {
-    all: resolveExportFeatures({ ...args, scope: 'all' }).length,
-    'layer-filter': resolveExportFeatures({ ...args, scope: 'layer-filter' }).length,
-    selection: resolveExportFeatures({ ...args, scope: 'selection' }).length,
-    'table-result': resolveExportFeatures({ ...args, scope: 'table-result' }).length
+    all: allFeatures.length,
+    'layer-filter': filtered.length,
+    selection: selectedIds.size ? filtered.filter(feature => selectedIds.has(feature.id)).length : 0,
+    'table-result': queryTableRows(filtered, tableView, selectedIds).length
   }
 }
 
