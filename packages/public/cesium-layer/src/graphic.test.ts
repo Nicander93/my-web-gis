@@ -274,6 +274,22 @@ describe('graphic editing transaction', () => {
     expect(() => layer.startEditing('p')).toThrow('锁定'); expect(drawing.isActive).toBe(true)
     drawing.cancel(); layer.destroy()
   })
+  it('redraws only graphics whose selection changed', async () => {
+    const v = viewer()
+    const layer = new GraphicLayer({ id: 'layer', graphics: [polygon(), { ...polygon(), id: 'other' }] })
+    await layer.mount(v.value)
+    const redraw = v.host.scene.requestRender
+    redraw.mockClear()
+    layer.setSelected([])
+    expect(redraw).not.toHaveBeenCalled()
+    layer.setSelected(['p'])
+    expect(redraw).toHaveBeenCalledTimes(1)
+    layer.setSelected(['p'])
+    expect(redraw).toHaveBeenCalledTimes(1)
+    layer.setSelected(['other'])
+    expect(redraw).toHaveBeenCalledTimes(3)
+    layer.destroy()
+  })
 })
 
 describe('attribute-driven labels', () => {

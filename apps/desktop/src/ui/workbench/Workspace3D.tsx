@@ -1,6 +1,6 @@
 import { projectSession } from '@/project/project-session'
 import { projectEdits, useEditHistory } from '@/project/project-edits'
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Tabs, Tooltip } from 'antd'
 import { BottomPanel } from '@/ui/workbench/BottomPanel'
 import { useSceneTaskLog } from '@/ui/panels/scene3d/useSceneTaskLog'
@@ -36,7 +36,7 @@ import type { SceneAction } from '@/ui/panels/scene3d/scene3d-actions'
 import { isContinuousDraw, useSceneDrawing } from '@/ui/panels/scene3d/useSceneDrawing'
 import { useSceneGraphicEditing } from '@/ui/panels/scene3d/useSceneGraphicEditing'
 import { GraphicVertexInspector } from '@/ui/panels/scene3d/GraphicVertexInspector'
-import { SceneTree } from '@/ui/panels/scene3d/SceneTree'
+import { SceneTree, type SceneTreeActions } from '@/ui/panels/scene3d/SceneTree'
 import { SceneBatchInspector, SceneGroupInspector } from '@/ui/panels/scene3d/SceneOrganizationInspector'
 import { SceneCreateGroupDialog } from '@/ui/panels/scene3d/SceneCreateGroupDialog'
 import { selectSceneIds } from '@/ui/panels/scene3d/scene3d-selection'
@@ -151,8 +151,8 @@ export function Workspace3D() {
   const [pinnedTarget, setPinnedTarget] = useState<{ id: string; epoch: number; properties: Record<string, unknown> } | null>(null)
 
   // 当前选中对象与检查器目标派生值
-  const selectedNodes = scene.nodes.filter(candidate => selectedIds.includes(candidate.id))
-  const liveIds = selectedNodes.map(node => node.id)
+  const selectedNodes = useMemo(() => scene.nodes.filter(candidate => selectedIds.includes(candidate.id)), [scene.nodes, selectedIds])
+  const liveIds = useMemo(() => selectedNodes.map(node => node.id), [selectedNodes])
   const definition = selectedNodes.length === 1 ? selectedNodes[0] : undefined
   const node = definition ? { ...definition, ...getCesiumSceneNodeState(scene, definition) } : undefined
   const pinned = pinnedTarget?.epoch === projectEpoch ? pinnedTarget.id : undefined
@@ -380,6 +380,18 @@ export function Workspace3D() {
     endToolSession()
     try { action(); notify(message) } catch (reason) { report(reason) }
   }
+  const treeActions: SceneTreeActions = {
+    onContext: openContext,
+    onSelect: select,
+    onGroup: selectGroup,
+    onLocate: locate,
+    onVisible: (ids, visible) => organize(() => setSceneNodesVisible(ids, visible), '对象显隐已应用'),
+    onGroupVisible: (id, visible) => organize(() => patchSceneGroup(id, { visible }), '分组显隐已应用'),
+    onMoveGroup: (id, parentId) => organize(() => moveSceneFolder(id, parentId), '文件夹已移动，可撤销'),
+    onMove: (ids, groupId, beforeId) => organize(() => moveSceneSelection(ids, groupId, beforeId), '对象顺序与分组已更新，可撤销')
+  }
+  const sceneTreeActions = useRef(treeActions)
+  useLayoutEffect(() => { sceneTreeActions.current = treeActions }, [treeActions])
   function startEditing(mode: EditMode): void {
     if (!node || !canEdit || !runtime.current) return
     endToolSession()
@@ -589,7 +601,7 @@ export function Workspace3D() {
         {searchOpen && <label className="scene3d-search"><Search size={14} aria-hidden="true" /><input aria-label="搜索场景对象" placeholder="搜索对象名称…" value={search} onChange={event => setSearch(event.target.value)} onKeyDown={event => { if (event.key === 'Escape') { setSearchOpen(false); setSearch('') } }} /></label>}
         <div className="scene3d-panel__scroll">
           {!scene.nodes.length && <div className="scene3d-empty"><Layers2 size={28} aria-hidden="true" /><strong>还没有场景对象</strong><p>添加三维模型或地理数据，开始搭建场景。</p><button className="button-secondary" onClick={() => setAdding(true)}>添加资源</button><button className="scene3d-text-action" onClick={sample}>使用三维示例</button></div>}
-          <SceneTree onContext={openContext} scene={scene} search={search} selectedIds={liveIds} selectedGroup={group?.id ?? null} states={states} onSelect={select} onGroup={selectGroup} onLocate={locate} onVisible={(ids, visible) => organize(() => setSceneNodesVisible(ids, visible), '对象显隐已应用')} onGroupVisible={(id, visible) => organize(() => patchSceneGroup(id, { visible }), '分组显隐已应用')} onMoveGroup={(id, parentId) => organize(() => moveSceneFolder(id, parentId), '文件夹已移动，可撤销')} onMove={(ids, groupId, beforeId) => organize(() => moveSceneSelection(ids, groupId, beforeId), '对象顺序与分组已更新，可撤销')} />
+          <SceneTree scene={scene} search={search} selectedIds={liveIds} selectedGroup={group?.id ?? null} states={states} actions={sceneTreeActions} />
         </div>
       </LeftPanel>
       <section className={`scene3d-canvas${drawing.drawing || graphicEditing.active ? ' scene3d-canvas--drawing' : ''}`} aria-label="三维视图" onDragOver={event => event.preventDefault()} onDrop={event => {
@@ -641,7 +653,7 @@ export function Workspace3D() {
       {!!liveIds.length && <><MenuItem icon={Copy} label="复制" onClick={() => { copyNode(); setContext(null) }} /><MenuItem icon={LockKeyhole} label={allLocked ? '解锁' : '锁定'} disabled={allLocked && !!inheritedLock} onClick={() => { toggleLock(); setContext(null) }} /><MenuItem icon={Download} label="导出对象" onClick={() => { void exportObjects(); setContext(null) }} /><MenuItem icon={Trash2} label="删除" disabled={hasLocked} onClick={() => { setDeleting(true); setContext(null) }} /></>}
     </LayerPopupMenu>}
     {codeExportEpoch === projectEpoch && <CesiumCodeExportWindow onClose={() => setCodeExportEpoch(null)} />}
-    {folderPropertyTarget && folderPropertyTarget.epoch === projectEpoch && <FolderPropertyWindow key={`${folderPropertyTarget.epoch}:${folderPropertyTarget.id}`} scene3d id={folderPropertyTarget.id} onClose={() => setFolderPropertyTarget(null)} />}
+    {folderPropertyTarget && folderPropertyTarget.epoch === projectEpoch && <FolderPropertyWindow hidden={preview} key={`${folderPropertyTarget.epoch}:${folderPropertyTarget.id}`} scene3d id={folderPropertyTarget.id} onClose={() => setFolderPropertyTarget(null)} />}
     {relocation && <ResourceRelocationDialog scene={relocation.scene} assetId={relocation.assetId} projectPath={getProjectResourceBasePath()} onClose={() => setRelocation(null)} onAuthorize={directory => {
       if (useProjectStore.getState().projectEpoch !== relocation.epoch) throw new Error('项目已切换，请重新打开重定位窗口')
       if (!resourceSession.current || !documentSession.current) throw new Error('场景资源会话尚未准备好')
