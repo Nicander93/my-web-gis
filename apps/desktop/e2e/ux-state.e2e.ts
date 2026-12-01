@@ -148,15 +148,28 @@ test('三维绘制有未完成顶点时，新建命令保留编辑现场', async
   await expect(page.getByRole('dialog', { name: '新建项目', exact: true })).toBeVisible()
 })
 
-test('三维预览保留搜索、面板实例和画布，按 Esc 恢复操作', async ({ page }) => {
+test('三维预览保留搜索、面板实例和画布，按 Esc 恢复操作', async ({ page }, info) => {
   await page.getByRole('button', { name: '三维场景', exact: true }).click()
   const canvas = page.locator('.scene3d-canvas__viewport canvas')
   await expect(canvas).toBeVisible()
+  if (info.project.use.colorScheme === 'dark') {
+    await page.getByRole('button', { name: '设置', exact: true }).click()
+    await page.getByRole('combobox', { name: '软件主题', exact: true }).click()
+    await page.getByRole('option', { name: '深色', exact: true }).click()
+    await page.getByRole('button', { name: '关闭软件设置', exact: true }).click()
+    await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark')
+  }
   await page.getByRole('button', { name: '搜索对象', exact: true }).click()
   const search = page.getByRole('textbox', { name: '搜索场景对象', exact: true })
   await search.fill('道路')
   const originalSearch = await search.elementHandle()
   const originalCanvas = await canvas.elementHandle()
+  const canvasBounds = await canvas.boundingBox()
+  const framebuffer = await canvas.evaluate((element: HTMLCanvasElement) => [element.width, element.height])
+  const section = page.getByRole('region', { name: '三维视图', exact: true })
+  const editorBounds = (await section.boundingBox())!
+  const covered = { x: editorBounds.x + editorBounds.width / 2, y: editorBounds.y - 2 }
+  expect(await canvas.evaluate((element, point) => document.elementFromPoint(point.x, point.y) === element, covered)).toBe(false)
   const enter = page.getByRole('button', { name: '预览', exact: true })
   const originalButton = (await enter.boundingBox())!
   await enter.click()
@@ -168,12 +181,18 @@ test('三维预览保留搜索、面板实例和画布，按 Esc 恢复操作', 
   await expect(page.getByRole('tablist', { name: '三维工作任务' })).toBeHidden()
   await expect(page.getByRole('button', { name: '撤销', exact: true })).toBeHidden()
   await expect(canvas).toBeVisible()
+  expect(await canvas.boundingBox()).toEqual(canvasBounds)
+  expect(await canvas.evaluate((element: HTMLCanvasElement) => [element.width, element.height])).toEqual(framebuffer)
+  expect((await section.boundingBox())!.y).toBeLessThan(editorBounds.y)
+  expect(await canvas.evaluate((element, point) => document.elementFromPoint(point.x, point.y) === element, covered)).toBe(true)
   await expect.poll(() => originalSearch?.evaluate(input => input.isConnected)).toBe(true)
   await exit.press('Escape')
   await expect(search).toHaveValue('道路')
   await expect(page.getByRole('button', { name: '预览', exact: true })).toBeFocused()
   expect(await search.evaluate((input, before) => input === before, originalSearch!)).toBe(true)
   expect(await canvas.evaluate((element, before) => element === before, originalCanvas!)).toBe(true)
+  expect(await canvas.boundingBox()).toEqual(canvasBounds)
+  expect(await section.boundingBox()).toEqual(editorBounds)
 })
 
 test('停靠窗快速收起和展开时，画布保持原位，减少动态效果立即生效', async ({ page }) => {
