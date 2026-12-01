@@ -10,7 +10,7 @@ import {
   WFS_PHASE_MAX_FEATURES
 } from '@desktop-webgis/ogc-io'
 import type { DatasetKind, ServiceAuthMode, ServiceSource } from '@desktop-webgis/project'
-import { canPersistCredentialsSafely } from '@/platform/credentials'
+import { canPersistCredentialsSafely, deleteSessionCredential } from '@/platform/credentials'
 import {
   connectService,
   type ConnectAuthForm,
@@ -34,7 +34,7 @@ export interface ServiceLayerAddRequest {
 
 interface ServiceConnectPanelProps {
   /** Called only after user selects catalog entries — never dumps entire remote catalog. */
-  onAddLayers: (layers: ServiceLayerAddRequest[]) => void
+  onAddLayers: (layers: ServiceLayerAddRequest[]) => boolean
 }
 
 type ServiceChoice = OgcServiceType | 'auto'
@@ -56,6 +56,7 @@ export function ServiceConnectPanel({ onAddLayers }: ServiceConnectPanelProps) {
   const [tokenParam, setTokenParam] = useState('token')
   const [tokenValue, setTokenValue] = useState('')
   const [loading, setLoading] = useState(false)
+  const [feedback, setFeedback] = useState('')
   const [error, setError] = useState<string | null>(null)
   const [connected, setConnected] = useState<ConnectServiceSuccess | null>(null)
   const [selected, setSelected] = useState<Set<string>>(new Set())
@@ -69,34 +70,55 @@ export function ServiceConnectPanel({ onAddLayers }: ServiceConnectPanelProps) {
   const [wfsMaxFeatures, setWfsMaxFeatures] = useState(WFS_DEFAULT_MAX_FEATURES)
   const generationRef = useRef(0)
   const abortRef = useRef<AbortController | null>(null)
+  const urlInput = useRef<HTMLInputElement>(null)
+  const catalogCredential = useRef<string | undefined>(undefined)
 
-  useEffect(() => {
-    generationRef.current += 1
+  useEffect(() => () => {
+    abortRef.current?.abort()
+    releaseCatalogCredential()
+  }, [])
+
+  function releaseCatalogCredential(): void {
+    const key = catalogCredential.current
+    catalogCredential.current = undefined
+    if (key) deleteSessionCredential(key)
+  }
+
+  function resetCatalog(): void {
+    releaseCatalogCredential()
     setConnected(null)
     setSelected(new Set())
     setStyleByLayer({})
     setWmtsOptsByLayer({})
     setWfsExtentMode('view')
     setWfsMaxFeatures(WFS_DEFAULT_MAX_FEATURES)
-    setError(null)
-    abortRef.current?.abort()
+  }
+
+  function stopRequest(): void {
+    const pending = abortRef.current
     abortRef.current = null
-  }, [url, service, authMode, tokenParam, tokenValue])
+    pending?.abort()
+    setLoading(false)
+  }
+
+  function changeConnection(update: () => void): void {
+    stopRequest()
+    update()
+    resetCatalog()
+    setError(null)
+    setFeedback('')
+  }
 
   async function handleConnect(): Promise<void> {
-    abortRef.current?.abort()
+    if (abortRef.current || !url.trim()) return
     const controller = new AbortController()
     abortRef.current = controller
     const generation = ++generationRef.current
 
     setLoading(true)
     setError(null)
-    setConnected(null)
-    setSelected(new Set())
-    setStyleByLayer({})
-    setWmtsOptsByLayer({})
-    setWfsExtentMode('view')
-    setWfsMaxFeatures(WFS_DEFAULT_MAX_FEATURES)
+    setFeedback('')
+    resetCatalog()
 
     let auth: ConnectAuthForm = { mode: 'none' }
     if (authMode === 'query-token') {
@@ -113,10 +135,12 @@ export function ServiceConnectPanel({ onAddLayers }: ServiceConnectPanelProps) {
       generation
     })
 
-    if (generation !== generationRef.current) {
+    if (abortRef.current !== controller || controller.signal.aborted) {
+      if (result.ok && result.credentialRefKey) deleteSessionCredential(result.credentialRefKey)
       return
     }
 
+    abortRef.current = null
     setLoading(false)
     if (!result.ok) {
       setError(result.message)
@@ -124,6 +148,8 @@ export function ServiceConnectPanel({ onAddLayers }: ServiceConnectPanelProps) {
     }
 
     setConnected(result)
+    catalogCredential.current = result.credentialRefKey
+    setFeedback(result.selectable.length ? `已读取 ${result.selectable.length} 项，可选择要添加的图层。` : '连接成功，服务没有可添加的图层。')
     const defaults: Record<string, string> = {}
     const wmtsDefaults: Record<
       string,
@@ -161,8 +187,9 @@ export function ServiceConnectPanel({ onAddLayers }: ServiceConnectPanelProps) {
   }
 
   function handleCancel(): void {
-    abortRef.current?.abort()
-    setLoading(false)
+    stopRequest()
+    setFeedback('已取消连接，可以重试。')
+    urlInput.current?.focus({ preventScroll: true })
   }
 
   function toggleLayer(name: string): void {
@@ -294,7 +321,7 @@ export function ServiceConnectPanel({ onAddLayers }: ServiceConnectPanelProps) {
       setError('请至少选择一个图层 / 要素类型')
       return
     }
-    onAddLayers(requests)
+    if (onAddLayers(requests)) catalogCredential.current = undefined
   }
 
   const persistHint = canPersistCredentialsSafely()
@@ -303,13 +330,21 @@ export function ServiceConnectPanel({ onAddLayers }: ServiceConnectPanelProps) {
 
   return (
     <div className="service-connect-panel">
-      <div className="service-connect-form">
+      <form className="service-connect-form" noValidate
+        onSubmit={(event) => { event.preventDefault(); void handleConnect() }}
+        onKeyDown={(event) => {
+          if (event.key !== 'Escape' || event.nativeEvent.isComposing || !abortRef.current) return
+          event.preventDefault()
+          event.stopPropagation()
+          handleCancel()
+        }}>
         <label className="service-field">
           <span>服务 URL</span>
           <input
             type="url"
+            ref={urlInput}
             value={url}
-            onChange={(e) => setUrl(e.target.value)}
+            onChange={(e) => changeConnection(() => setUrl(e.target.value))}
             placeholder="https://example.com/geoserver/wms"
             autoComplete="off"
           />
@@ -320,7 +355,7 @@ export function ServiceConnectPanel({ onAddLayers }: ServiceConnectPanelProps) {
             <span>服务类型</span>
             <select
               value={service}
-              onChange={(e) => setService(e.target.value as ServiceChoice)}
+              onChange={(e) => changeConnection(() => setService(e.target.value as ServiceChoice))}
             >
               <option value="auto">自动检测</option>
               <option value="WMS">WMS</option>
@@ -333,7 +368,7 @@ export function ServiceConnectPanel({ onAddLayers }: ServiceConnectPanelProps) {
             <span>认证</span>
             <select
               value={authMode}
-              onChange={(e) => setAuthMode(e.target.value as ServiceAuthMode)}
+              onChange={(e) => changeConnection(() => setAuthMode(e.target.value as ServiceAuthMode))}
             >
               <option value="none">无认证</option>
               <option value="query-token">Query Token</option>
@@ -348,7 +383,7 @@ export function ServiceConnectPanel({ onAddLayers }: ServiceConnectPanelProps) {
               <span>Token 参数名</span>
               <input
                 value={tokenParam}
-                onChange={(e) => setTokenParam(e.target.value)}
+                onChange={(e) => changeConnection(() => setTokenParam(e.target.value))}
                 autoComplete="off"
               />
             </label>
@@ -357,7 +392,7 @@ export function ServiceConnectPanel({ onAddLayers }: ServiceConnectPanelProps) {
               <input
                 type="password"
                 value={tokenValue}
-                onChange={(e) => setTokenValue(e.target.value)}
+                onChange={(e) => changeConnection(() => setTokenValue(e.target.value))}
                 autoComplete="off"
               />
             </label>
@@ -370,7 +405,7 @@ export function ServiceConnectPanel({ onAddLayers }: ServiceConnectPanelProps) {
             <input
               type="password"
               value={tokenValue}
-              onChange={(e) => setTokenValue(e.target.value)}
+              onChange={(e) => changeConnection(() => setTokenValue(e.target.value))}
               autoComplete="off"
             />
           </label>
@@ -382,8 +417,8 @@ export function ServiceConnectPanel({ onAddLayers }: ServiceConnectPanelProps) {
 
         <div className="service-actions">
           <button
+            type="submit"
             className="button-primary"
-            onClick={() => void handleConnect()}
             disabled={loading || !url.trim()}
           >
             {loading ? (
@@ -392,20 +427,21 @@ export function ServiceConnectPanel({ onAddLayers }: ServiceConnectPanelProps) {
               </>
             ) : (
               <>
-                <Link2 size={14} /> 连接并读取 Capabilities
+                <Link2 size={14} /> 连接并读取图层
               </>
             )}
           </button>
           {loading && (
-            <button className="button-secondary" onClick={handleCancel}>
-              取消
+            <button type="button" className="button-secondary" onClick={handleCancel}>
+              取消连接
             </button>
           )}
         </div>
-      </div>
+        <p className="service-connect-status" role="status">{loading ? '正在读取服务的图层目录…' : feedback}</p>
+      </form>
 
       {error && (
-        <div className="import-error service-connect-error">
+        <div className="import-error service-connect-error" role="alert">
           <AlertCircle size={16} />
           <span>{error}</span>
         </div>

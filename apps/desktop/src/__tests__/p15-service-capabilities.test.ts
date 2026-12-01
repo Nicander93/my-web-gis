@@ -153,6 +153,33 @@ describe('P15 service description / capabilities / connect', () => {
     expect(requireMapContent(useProjectStore.getState().project).layers.length).toBe(before)
   })
 
+  it('uses the service declared in the URL instead of an unrelated path segment', async () => {
+    const xml = readFileSync(
+      join(dirname(fileURLToPath(import.meta.url)), '../../../../packages/public/ogc-io/fixtures/wfs-2.0.0-capabilities.xml'),
+      'utf8'
+    )
+    const originalFetch = globalThis.fetch
+    const fetchFixture = vi.fn(async (url: string) => {
+      const request = new URL(url)
+      expect([...request.searchParams.keys()].filter(name => name.toLowerCase() === 'service')).toEqual(['SERVICE'])
+      expect(request.searchParams.get('SERVICE')).toBe('WFS')
+      return new Response(xml, { status: 200 })
+    })
+    globalThis.fetch = fetchFixture as unknown as typeof fetch
+    try {
+      const result = await connectService({
+        url: 'https://example.com/wmts-proxy/ows?service=wfs',
+        service: 'auto',
+        auth: { mode: 'none' },
+        generation: 6
+      })
+      expect(fetchFixture).toHaveBeenCalledOnce()
+      expect(result).toMatchObject({ ok: true, description: { service: 'WFS' } })
+    } finally {
+      globalThis.fetch = originalFetch
+    }
+  })
+
   it('persists credentials only after a successful connect', async () => {
     const backend = {
       isAvailable: () => true,
@@ -226,6 +253,33 @@ describe('P15 service description / capabilities / connect', () => {
       }
       expect(requireMapContent(useProjectStore.getState().project).layers).toHaveLength(1)
       expect(requireMapContent(useProjectStore.getState().project).datasets[0]?.kind).toBe('wms')
+    } finally {
+      globalThis.fetch = originalFetch
+    }
+  })
+
+  it('discards a connection cancelled while a new credential is being saved', async () => {
+    const controller = new AbortController()
+    const backend = {
+      isAvailable: () => true,
+      set: vi.fn(async (_key: string, _payload: string) => { controller.abort() }),
+      get: vi.fn(async () => null),
+      delete: vi.fn(async (_key: string) => {})
+    }
+    _setSecureCredentialBackendForTests(backend)
+    const originalFetch = globalThis.fetch
+    globalThis.fetch = vi.fn(async () => new Response(fixtureXml, { status: 200 }))
+    try {
+      const result = await connectService({
+        url: 'https://example.com/wms',
+        service: 'WMS',
+        auth: { mode: 'bearer', token: 'FIXTURE-TOKEN' },
+        signal: controller.signal,
+        generation: 5
+      })
+      expect(result).toEqual({ ok: false, generation: 5, message: '已取消连接。' })
+      expect(backend.set).toHaveBeenCalledOnce()
+      expect(backend.delete).toHaveBeenCalledWith(backend.set.mock.calls[0][0])
     } finally {
       globalThis.fetch = originalFetch
     }
