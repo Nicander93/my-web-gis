@@ -6,11 +6,12 @@ interface EditorDialogProps {
   children: ReactNode
   onClose(): void
   busy?: boolean
+  onCancelBusy?(): void
   className?: string
 }
 
 /** 模态的焦点边界、键盘退出和焦点恢复都由 Ant Design 负责。 */
-export function EditorDialog({ title, children, onClose, busy = false, className = '' }: EditorDialogProps) {
+export function EditorDialog({ title, children, onClose, busy = false, onCancelBusy, className = '' }: EditorDialogProps) {
   const body = useRef<HTMLDivElement>(null)
   const trigger = useRef<HTMLElement | null>(typeof document !== 'undefined' && document.activeElement instanceof HTMLElement
     ? document.activeElement : null)
@@ -23,7 +24,7 @@ export function EditorDialog({ title, children, onClose, busy = false, className
   return <Modal open title={title} footer={null} centered width={620}
     className={`desktop-editor-modal ${className}`}
     closable={{ disabled: busy, 'aria-label': `关闭${title}` }}
-    keyboard={!busy} mask={{ closable: !busy }} onCancel={onClose} destroyOnHidden
+    keyboard={!busy || !!onCancelBusy} mask={{ closable: !busy }} onCancel={busy ? onCancelBusy : onClose} destroyOnHidden
     focusable={{ trap: true, focusTriggerAfterClose: true }}
     modalRender={(content) => <div onKeyDownCapture={(event) => {
       if (event.key !== 'Tab' || event.defaultPrevented) return

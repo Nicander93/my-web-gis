@@ -64,4 +64,8 @@
   .spin {
     animation: none;
   }
+
+  .import-cancel-read .ant-spin {
+    display: none;
+  }
 }
