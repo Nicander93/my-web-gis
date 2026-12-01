@@ -35,11 +35,15 @@ test('floating window cancels an active move or resize before Escape closes it',
   await page.mouse.down()
   await page.mouse.move(titleBar.x + 50, titleBar.y - 30, { steps: 8 })
   await expect.poll(async () => (await tasks.boundingBox())?.y).toBeCloseTo(before.y - 42)
+  await expect(tasks).toHaveCSS('top', `${before.y}px`)
+  await page.keyboard.press('ArrowUp')
+  await expect.poll(async () => (await tasks.boundingBox())?.y).toBeCloseTo(before.y - 42)
   await page.keyboard.down('Escape')
   await page.keyboard.down('Escape')
   await page.keyboard.up('Escape')
   await page.mouse.up()
   await expect.poll(() => tasks.boundingBox()).toEqual(before)
+  await expect(tasks).toHaveCSS('transform', 'none')
 
   const corner = (await resize.boundingBox())!
   const x = corner.x + corner.width / 2
@@ -67,6 +71,13 @@ test('floating window cancels an active move or resize before Escape closes it',
   await page.mouse.up()
   await expect.poll(async () => (await tasks.boundingBox())?.width).toBeCloseTo(before.width - 35)
   await expect.poll(async () => (await tasks.boundingBox())?.height).toBeCloseTo(before.height - 25)
+
+  await page.mouse.move(titleBar.x + 50, titleBar.y + 12)
+  await page.mouse.down()
+  await page.mouse.move(titleBar.x + 50, titleBar.y - 23, { steps: 8 })
+  await page.mouse.up()
+  await expect.poll(async () => (await tasks.boundingBox())?.y).toBeCloseTo(before.y - 35)
+  await expect(tasks).toHaveCSS('transform', 'none')
   await page.keyboard.press('Escape')
   await expect(tasks).toHaveCount(0)
 })

@@ -23,6 +23,7 @@ interface WindowGesture {
   startX: number
   startY: number
   bounds: WindowBounds
+  area: ReturnType<typeof windowArea>
   resize: boolean
   pendingFrame: number | null
   clientX: number
@@ -43,13 +44,17 @@ export function ModelessWindow({ title, children, onClose, width = 720, height =
     if (!active) return
     gesture.current = null
     if (active.pendingFrame !== null) cancelAnimationFrame(active.pendingFrame)
+    if (!active.resize) {
+      frame.current?.style.removeProperty('transform')
+      frame.current?.style.removeProperty('will-change')
+    }
     if (active.target.hasPointerCapture(active.pointerId)) active.target.releasePointerCapture(active.pointerId)
     return active
   }, [])
 
   const cancelGesture = useCallback(() => {
     const active = endGesture()
-    if (active) setBounds(constrainWindow(active.bounds, windowArea()))
+    if (active?.resize) setBounds(constrainWindow(active.bounds, windowArea()))
   }, [endGesture])
 
   useLayoutEffect(() => {
@@ -96,9 +101,10 @@ export function ModelessWindow({ title, children, onClose, width = 720, height =
     event.currentTarget.setPointerCapture(event.pointerId)
     gesture.current = {
       pointerId: event.pointerId, target: event.currentTarget,
-      startX: event.clientX, startY: event.clientY, bounds, resize,
+      startX: event.clientX, startY: event.clientY, bounds, area: windowArea(), resize,
       pendingFrame: null, clientX: event.clientX, clientY: event.clientY,
     }
+    if (!resize && frame.current) frame.current.style.willChange = 'transform'
   }
 
   function move(event: PointerEvent<HTMLElement>) {
@@ -109,7 +115,10 @@ export function ModelessWindow({ title, children, onClose, width = 720, height =
     if (active.pendingFrame !== null) return
     active.pendingFrame = requestAnimationFrame(() => {
       active.pendingFrame = null
-      setBounds(gestureBounds(active, active.clientX, active.clientY))
+      const next = gestureBounds(active, active.clientX, active.clientY)
+      if (active.resize) setBounds(next)
+      // 移动时只更新合成位置，松手后再提交窗口坐标。
+      else if (frame.current) frame.current.style.transform = `translate(${next.x - active.bounds.x}px, ${next.y - active.bounds.y}px)`
     })
   }
 
@@ -146,6 +155,7 @@ export function ModelessWindow({ title, children, onClose, width = 720, height =
       onKeyDown={event => {
         if (event.target !== event.currentTarget || !event.key.startsWith('Arrow')) return
         event.preventDefault()
+        if (gesture.current) return
         const step = event.shiftKey ? 20 : 5
         setBounds(value => constrainWindow({ ...value, x: value.x + (event.key === 'ArrowRight' ? step : event.key === 'ArrowLeft' ? -step : 0), y: value.y + (event.key === 'ArrowDown' ? step : event.key === 'ArrowUp' ? -step : 0) }, windowArea()))
       }}>
@@ -158,6 +168,7 @@ export function ModelessWindow({ title, children, onClose, width = 720, height =
       onKeyDown={event => {
         if (!event.key.startsWith('Arrow')) return
         event.preventDefault()
+        if (gesture.current) return
         setBounds(value => constrainWindow({ ...value, width: value.width + (event.key === 'ArrowRight' ? 10 : event.key === 'ArrowLeft' ? -10 : 0), height: value.height + (event.key === 'ArrowDown' ? 10 : event.key === 'ArrowUp' ? -10 : 0) }, windowArea()))
       }} />
   </section>, document.body)
@@ -169,7 +180,7 @@ function gestureBounds(active: WindowGesture, clientX: number, clientY: number) 
   const { bounds } = active
   return constrainWindow(active.resize
     ? { ...bounds, width: bounds.width + dx, height: bounds.height + dy }
-    : { ...bounds, x: bounds.x + dx, y: bounds.y + dy }, windowArea())
+    : { ...bounds, x: bounds.x + dx, y: bounds.y + dy }, active.area)
 }
 
 function windowArea() {
