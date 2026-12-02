@@ -56,6 +56,8 @@ export const SceneTree = memo(function SceneTree({ scene, search, selectedIds, s
   function renderNode(node: CesiumSceneNode) {
     const Icon = icons[node.type], state = states[node.id], effective = getCesiumSceneNodeState(scene, node)
     const groupHidden = !getCesiumSceneGroupState(scene, node.groupId).visible
+    const detail = state?.state === 'error' ? '加载失败 · 选择查看' : state?.state === 'loading' ? '加载中…'
+      : `${typeLabels[node.type]}${effective.locked ? ' · 已锁定' : ''}${groupHidden ? ' · 文件夹隐藏' : ''}`
     return <li key={node.id} onContextMenu={event => {
       event.preventDefault()
       event.currentTarget.querySelector<HTMLButtonElement>('.scene3d-layer-row__select')?.focus({ preventScroll: true })
@@ -70,7 +72,7 @@ export const SceneTree = memo(function SceneTree({ scene, search, selectedIds, s
       }} onClick={event => actions.current.onSelect(node.id, event.shiftKey ? 'range' : event.ctrlKey || event.metaKey ? 'toggle' : undefined, order)} onDoubleClick={() => actions.current.onLocate(node.id)} onKeyDown={event => {
         if (event.key === 'ContextMenu' || event.shiftKey && event.key === 'F10') { event.preventDefault(); const rect = event.currentTarget.getBoundingClientRect(); actions.current.onContext(node.id, rect.left, rect.bottom) }
       }}>
-        <Icon size={17} aria-hidden="true" /><span><strong>{node.name}</strong><small className={state?.state === 'error' ? 'scene3d-load-error' : ''}>{state?.state === 'error' ? '加载失败 · 选择查看' : state?.state === 'loading' ? '加载中…' : `${typeLabels[node.type]}${effective.locked ? ' · 已锁定' : ''}${groupHidden ? ' · 文件夹隐藏' : ''}`}</small></span>
+        <Icon size={17} aria-hidden="true" /><span><strong>{node.name}</strong><small title={detail} className={state?.state === 'error' ? 'scene3d-load-error' : ''}>{detail}</small></span>
       </button>
       <button className="scene3d-object-menu" aria-label={`更多操作：${node.name}`} title="对象菜单" onClick={event => { const rect = event.currentTarget.getBoundingClientRect(); actions.current.onContext(node.id, rect.left, rect.bottom) }}><MoreHorizontal size={16} /></button>
     </li>
