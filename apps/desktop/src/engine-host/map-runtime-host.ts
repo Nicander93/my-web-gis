@@ -8,7 +8,6 @@ import { featureData } from '@/project/datasets/feature-data'
 import { intersectSelectionIds, requireMapContent } from '@desktop-webgis/project'
 import { openActivityPanel } from '@/stores/activity-panel.store'
 import type {
-  BasemapConfig,
   EditCommand,
   EditTool,
   MapState,
@@ -24,7 +23,7 @@ import {
 } from '@desktop-webgis/ol-runtime'
 import { transform, transformExtent } from 'ol/proj'
 import type { StyleFunction } from 'ol/style/Style'
-import { getSessionCredential } from '@/platform/credentials'
+import { ensureCredentialLoaded, getSessionCredential } from '@/platform/credentials'
 import { useProjectStore } from '@/project/project.store'
 import { useLayerViewStore } from '@/stores/layer-view.store'
 import { useSnappingStore } from '@/stores/snapping.store'
@@ -257,6 +256,8 @@ export function unmountMapRuntime(): void {
   mounted = false
 }
 
+let basemapCredentialLookup: { epoch: number; key: string } | undefined
+
 /** 把项目 store 里的图层、视图和底图同步到已挂载的运行时。 */
 export function syncMapFromProject(): void {
   if (!runtime || !mounted) return
@@ -274,8 +275,29 @@ export function syncMapFromProject(): void {
     setActiveEditTool('select')
   }
   const previousSource = target ? current.registry.getVector(target)?.getSource() : undefined
-  void current.syncDocument(createProjectSceneDocument(projectSession.getSnapshot()), featuresByDataset, {
-    credentials: collectBasemapCredentials(requireMapContent(project).basemap), configureServiceLayer: (layer, resource) => configureMapServiceLayer(layer, resource)
+  const basemap = project.content.basemap
+  const scene = createProjectSceneDocument(projectSession.getSnapshot())
+  const key = 'credential' in basemap ? basemap.credential : undefined
+  const secret = key ? getSessionCredential(key) : undefined
+  if (key && !secret) {
+    const node = scene.nodes.find(node => node.type === 'tile' && node.role === 'basemap')
+    if (node?.type === 'tile') {
+      // 缺少本机凭据时保留工程底图设置，让底图以外的项目内容照常加载。
+      scene.resources[node.resource] = { type: 'xyz', url: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png', attribution: '© OpenStreetMap contributors' }
+    }
+    if (basemapCredentialLookup?.epoch !== state.projectEpoch || basemapCredentialLookup.key !== key) {
+      basemapCredentialLookup = { epoch: state.projectEpoch, key }
+      void ensureCredentialLoaded(key).then(credential => {
+        const now = useProjectStore.getState()
+        if (now.projectEpoch !== state.projectEpoch || now.project.content.kind !== 'map2d' ||
+          !('credential' in now.project.content.basemap) || now.project.content.basemap.credential !== key) return
+        if (credential) syncMapFromProject()
+        else emitCommandStatus('当前底图缺少本机密钥，已临时显示 OpenStreetMap。可在「底图」中重新配置。')
+      })
+    }
+  }
+  void current.syncDocument(scene, featuresByDataset, {
+    credentials: key && secret ? { [key]: secret.value } : {}, configureServiceLayer: (layer, resource) => configureMapServiceLayer(layer, resource)
   }).then(applied => {
     if (!applied || runtime !== current) return
     refreshPropertyPreviews()
@@ -581,17 +603,6 @@ function resolveDrawTool(layerId: string): EditTool {
   if (geom === 'LineString' || geom === 'MultiLineString') return 'draw-line'
   if (geom === 'Polygon' || geom === 'MultiPolygon') return 'draw-polygon'
   return 'draw-point'
-}
-
-function collectBasemapCredentials(
-  basemap: BasemapConfig
-): Record<string, string> {
-  if (basemap.type !== 'tianditu' && basemap.type !== 'google-map-tiles')
-    return {}
-  const key = basemap.credential
-  const stored = getSessionCredential(key)
-  if (!stored) return {}
-  return { [key]: stored.value }
 }
 
 /** 测试辅助：注入一个已经挂载好的运行时，或者清空。 */
