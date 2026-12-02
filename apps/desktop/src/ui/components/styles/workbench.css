@@ -734,16 +734,31 @@
   background: var(--color-accent-soft);
 }
 .desktop-app--scene3d .scene3d-layer-row {
+  --scene-row-title-line: calc(var(--font-size-ui) * 1.66667);
+  --scene-row-detail-line: calc(16.6667px * var(--ui-scale));
+  --scene-row-content-height: calc(var(--scene-row-title-line) + var(--scene-row-detail-line) + 12px);
   border-radius: 0;
-  min-height: 31px;
+  block-size: calc(var(--scene-row-content-height) + 6px);
   padding: 3px 6px;
   border-width: 0 0 0 2px;
+  content-visibility: auto;
+  /* 占位高度与可见行一致，滚动到屏幕外的对象时不会改变滚动范围。 */
+  contain-intrinsic-block-size: var(--scene-row-content-height);
 }
 .desktop-app--scene3d .scene3d-layer-row--selected {
   border-left-color: var(--color-accent);
 }
+.desktop-app--scene3d .scene3d-layer-row__select strong {
+  font-size: var(--font-size-ui);
+  line-height: var(--scene-row-title-line);
+}
 .desktop-app--scene3d .scene3d-layer-row__select small {
   margin-top: 2px;
+  font-size: calc(10px * var(--ui-scale));
+  line-height: var(--scene-row-detail-line);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .desktop-app--scene3d .scene3d-inspector-tabs {
   margin: 0;
