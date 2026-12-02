@@ -66,6 +66,59 @@ for (const version of [2, 3]) {
   })
 }
 
+test('Viewer dismisses stale popups and reopens during exit, with reduced motion', async ({ page }) => {
+  const scene = { version: 3, id: 'popup-motion', title: '属性弹窗', activeView: 'map',
+    views: { map: { type: '2d', ...view } }, resources: { points: { type: 'geojson', url: './popup-points.geojson' } },
+    nodes: [
+      { type: 'group', id: 'group', scope: '2d', name: '观测点分组', visible: true },
+      { type: 'vector', id: 'points', name: '观测点', parentId: 'group', resource: 'points', visible: true, style, interaction }
+    ] }
+  await page.route('**/fixtures/popup-motion.json', route => route.request().isNavigationRequest()
+    ? route.continue() : route.fulfill({ json: scene }))
+  await page.route('**/fixtures/popup-points.geojson', route => route.fulfill({ json: { type: 'FeatureCollection', features: [
+    ...data.features,
+    { type: 'Feature', id: 2, geometry: { type: 'Point', coordinates: [10, 0] }, properties: { name: '东侧点' } }
+  ] } }))
+  await page.goto('/?scene=./fixtures/popup-motion.json')
+  await expect(page.locator('#scene-status')).toHaveText('场景已加载')
+  const map = page.locator('#map')
+  const rect = (await map.boundingBox())!
+  const x = rect.x + rect.width / 2, y = rect.y + rect.height / 2
+  const popup = page.locator('#popup')
+  const title = page.locator('#popup-title')
+  async function clickPoint(offset: number, name: string) {
+    await expect(async () => {
+      await page.mouse.click(x + offset, y)
+      await expect(title).toHaveText(name, { timeout: 700 })
+      await expect(popup).toBeVisible({ timeout: 700 })
+    }).toPass({ timeout: 8000 })
+  }
+  await clickPoint(0, '中心点')
+  const close = popup.getByRole('button', { name: '关闭', exact: true })
+  await close.focus()
+  await popup.evaluate(element => {
+    window.addEventListener('keydown', event => {
+      if (event.key === 'Escape') element.getAnimations().forEach(animation => animation.pause())
+    }, { once: true })
+  })
+  await page.keyboard.press('Escape')
+  await expect(map).toBeFocused()
+  await expect(popup).toHaveAttribute('inert', '')
+  await clickPoint(57, '东侧点')
+  await expect(popup).not.toHaveAttribute('inert')
+  await expect(popup).toBeVisible()
+  await page.mouse.click(x - 70, y)
+  await expect(popup).toBeHidden()
+
+  await page.emulateMedia({ colorScheme: 'dark', reducedMotion: 'reduce' })
+  await clickPoint(0, '中心点')
+  await expect(page.locator('html')).toHaveAttribute('data-color-scheme', 'dark')
+  expect(await popup.evaluate(element => element.getAnimations().length)).toBe(0)
+  await page.getByRole('checkbox', { name: '观测点分组', exact: true }).uncheck()
+  await expect(popup).toBeHidden()
+  await expect(page.getByRole('checkbox', { name: '观测点分组', exact: true })).toBeFocused()
+})
+
 test('Viewer prepares a real GLB while hidden before publishing the city scene', async ({ page }) => {
   const scene = { version: 3, id: 'prepared-model', title: 'Prepared model', activeView: 'city', resources: {
     tower: { type: 'glb', url: './city-sample/tower.glb' }

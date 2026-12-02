@@ -286,15 +286,6 @@ body {
   transition-duration: var(--motion-exit);
 }
 
-.feature-popup:not([hidden]) {
-  animation: popup-appear var(--motion-enter) var(--motion-ease) backwards;
-}
-
-@keyframes popup-appear {
-  from { opacity: 0; }
-  to { opacity: 1; }
-}
-
 @media (prefers-reduced-motion: reduce) {
   :root {
     --motion-enter: 0ms;
