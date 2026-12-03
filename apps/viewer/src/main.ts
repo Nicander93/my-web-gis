@@ -129,6 +129,8 @@ async function start(): Promise<void> {
     const popupNodes = scene.nodes.filter((node): node is VectorNode => node.type === 'vector' && !!node.interaction?.popup)
     let popupLayerId: string | undefined
     let popupMotion: Animation | undefined
+    let popupSize: { width: number; height: number } | undefined
+    let popupAbove = true
 
     function animatePopup(open: boolean): void {
       const style = getComputedStyle(popupElement)
@@ -165,32 +167,50 @@ async function start(): Promise<void> {
       animatePopup(false)
     }
 
-    function positionPopup(pixel: number[]) {
+    function positionPopup(pixel: number[], chooseSide = false) {
       const size = map.getSize()
-      if (!size) return
+      if (!size || !popupSize) return
       const [x, y] = pixel, [width, height] = size
-      const { width: popupWidth, height: popupHeight } = popupElement.getBoundingClientRect()
+      const { width: popupWidth, height: popupHeight } = popupSize
       const margin = 12, gap = 14
       const above = y - popupHeight - gap
-      const preferredTop = above >= margin ? above : y + gap
+      if (chooseSide) popupAbove = above >= margin
+      const preferredTop = popupAbove ? above : y + gap
       const left = Math.max(margin, Math.min(x - popupWidth / 2, width - popupWidth - margin))
       const top = Math.max(margin, Math.min(preferredTop, height - popupHeight - margin))
       // 调整弹窗位置，保持地图和被点选对象在原来的位置。
-      popupElement.dataset.anchorEdge = top >= y ? 'top' : top + popupHeight <= y ? 'bottom' : ''
-      popupElement.style.setProperty('--popup-anchor-x', `${Math.max(12, Math.min(x - left, popupWidth - 12))}px`)
-      popupOverlay.setOffset([left - x, top - y])
+      const visible = x >= 0 && x <= width && y >= 0 && y <= height
+      const edge = !visible ? '' : top >= y ? 'top' : top + popupHeight <= y ? 'bottom' : ''
+      if (popupElement.dataset.anchorEdge !== edge) popupElement.dataset.anchorEdge = edge
+      if (edge) {
+        const anchor = `${Math.round(Math.max(12, Math.min(x - left, popupWidth - 12)))}px`
+        if (popupElement.style.getPropertyValue('--popup-anchor-x') !== anchor) popupElement.style.setProperty('--popup-anchor-x', anchor)
+        const anchorY = edge === 'top' ? '0px' : `${Math.round(popupHeight)}px`
+        if (popupElement.style.getPropertyValue('--popup-anchor-y') !== anchorY) popupElement.style.setProperty('--popup-anchor-y', anchorY)
+      }
+      const dx = Math.round((left - x) * 100) / 100, dy = Math.round((top - y) * 100) / 100
+      const offset = popupOverlay.getOffset()
+      if (offset[0] !== dx || offset[1] !== dy) popupOverlay.setOffset([dx, dy])
     }
 
-    function alignVisiblePopup() {
+    function alignPopup(settled = false) {
       const coordinate = popupOverlay.getPosition()
       const size = map.getSize()
-      if (!popupLayerId || !coordinate || !size) return
+      if (!coordinate || !size) return
       const pixel = map.getPixelFromCoordinate(coordinate)
       if (!pixel) return
       const [x, y] = pixel
-      if (x < 0 || x > size[0] || y < 0 || y > size[1]) closePopup()
-      else positionPopup(pixel)
+      if (settled && (x < 0 || x > size[0] || y < 0 || y > size[1])) closePopup()
+      else positionPopup(pixel, settled)
     }
+
+    const popupResize = new ResizeObserver(([entry]) => {
+      const box = entry.borderBoxSize?.[0]
+      if (!box?.inlineSize || !box.blockSize) return
+      popupSize = { width: box.inlineSize, height: box.blockSize }
+      alignPopup()
+    })
+    popupResize.observe(popupElement, { box: 'border-box' })
 
     map.on('singleclick', event => {
       const hit = map.forEachFeatureAtPixel(event.pixel, (feature, layer) => {
@@ -203,11 +223,14 @@ async function start(): Promise<void> {
       showPopup(hit.node, hit.properties)
       popupOverlay.setPosition(event.coordinate)
       if (opening) animatePopup(true)
-      positionPopup(event.pixel)
+      const { width, height } = popupElement.getBoundingClientRect()
+      popupSize = { width, height }
+      positionPopup(event.pixel, true)
     })
-    map.on('moveend', alignVisiblePopup)
+    map.on('postrender', () => alignPopup())
+    map.on('moveend', () => alignPopup(true))
     map.on('change:size', () => {
-      if (popupLayerId) map.once('postrender', alignVisiblePopup)
+      if (popupLayerId) map.once('postrender', () => alignPopup(true))
     })
 
     popupClose.addEventListener('click', closePopup, { signal: startup.signal })
@@ -220,7 +243,10 @@ async function start(): Promise<void> {
     reducedMotion.addEventListener('change', () => {
       if (reducedMotion.matches && popupMotion) animatePopup(Boolean(popupLayerId))
     }, { signal: startup.signal })
-    startup.signal.addEventListener('abort', () => popupMotion?.cancel(), { once: true })
+    startup.signal.addEventListener('abort', () => {
+      popupResize.disconnect()
+      popupMotion?.cancel()
+    }, { once: true })
 
     renderLayerSwitcher(scene, (id, visible) => {
       try { sceneController.setNodeVisible(id, visible) }
