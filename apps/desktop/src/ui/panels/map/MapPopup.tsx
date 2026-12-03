@@ -7,6 +7,8 @@ import Overlay from 'ol/Overlay'
 import { useProjectStore } from '@/project/project.store'
 import { useWorkbenchStore } from '@/stores/workbench.store'
 import { getActiveEditTool, getMapRuntime } from '@/engine-host/map-runtime-host'
+import { findPopupPosition, type PopupBounds } from './popup-position'
+import { observePopupObstacles } from './popup-obstacles'
 
 interface PopupTarget { layerId: string; featureId: string; coordinate: number[] }
 
@@ -30,8 +32,10 @@ export function MapPopup() {
   const popup = useRef<HTMLDivElement>(null)
   const popupSize = useRef<{ width: number; height: number } | null>(null)
   const popupSide = useRef({ right: true, above: true })
+  const obstacles = useRef<PopupBounds[]>([])
   const current = useRef<PopupTarget | null>(null)
   const [target, setTarget] = useState<PopupTarget | null>(null)
+  const popupOpen = target !== null
   const project = useProjectStore(state => state.project)
   const features = useFeaturesByDataset()
   const activeTool = useWorkbenchStore(state => state.activeTool)
@@ -57,8 +61,15 @@ export function MapPopup() {
     if (phase === 'open') popupSide.current = { right: x + gap + size.width <= width - margin, above: y - size.height - gap >= margin }
     const left = popupSide.current.right ? x + gap : x - size.width - gap
     const top = popupSide.current.above ? y - size.height - gap : y + gap
-    const dx = Math.round((Math.max(margin, Math.min(left, width - size.width - margin)) - x) * 100) / 100
-    const dy = Math.round((Math.max(margin, Math.min(top, height - size.height - margin)) - y) * 100) / 100
+    const position = findPopupPosition(left, top, size, viewport, obstacles.current)
+    if (!position) {
+      if (popup.current?.contains(document.activeElement)) popup.current.closest<HTMLElement>('.map-canvas')?.focus({ preventScroll: true })
+      if (mounted.getPosition()) mounted.setPosition(undefined)
+      return
+    }
+    if (mounted.getPosition() !== anchor) mounted.setPosition(anchor)
+    const dx = Math.round((position[0] - x) * 100) / 100
+    const dy = Math.round((position[1] - y) * 100) / 100
     const [oldX, oldY] = mounted.getOffset()
     if (dx !== oldX || dy !== oldY) mounted.setOffset([dx, dy])
   }, [close])
@@ -113,6 +124,12 @@ export function MapPopup() {
       overlay.current = null; current.current = null
     }
   }, [close, element, place])
+
+  useLayoutEffect(() => {
+    const viewport = overlay.current?.getMap()?.getViewport()
+    if (!popupOpen || !viewport) return
+    return observePopupObstacles(viewport, bounds => { obstacles.current = bounds; place() })
+  }, [popupOpen, place])
 
   useLayoutEffect(() => {
     overlay.current?.setPosition(target?.coordinate)
