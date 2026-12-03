@@ -126,18 +126,70 @@ async function start(): Promise<void> {
       stopEvent: true
     })
     map.addOverlay(popupOverlay)
+    mapTarget.tabIndex = -1
+    const popupNodes = scene.nodes.filter((node): node is VectorNode => node.type === 'vector' && !!node.interaction?.popup)
+    let popupLayerId: string | undefined
+    let popupMotion: Animation | undefined
 
-    map.on('singleclick', event => map.forEachFeatureAtPixel(event.pixel, (feature, layer) => {
-      const node = mapNodes(sceneController.getDocument()).find(node => runtime.getLayer(node.id) === layer)
-      if (node?.type !== 'vector' || !node.interaction?.popup) return undefined
-      showPopup({ layerId: node.id, properties: feature.getProperties(), coordinate: event.coordinate }, popupOverlay)
-      return feature
-    }))
+    function animatePopup(open: boolean): void {
+      const style = getComputedStyle(popupElement)
+      const from = popupElement.hidden ? 0 : Number(style.opacity)
+      const token = style.getPropertyValue(open ? '--motion-enter' : '--motion-exit').trim()
+      const duration = Number.parseFloat(token) * (token.endsWith('ms') ? 1 : 1000)
+      const easing = style.getPropertyValue('--motion-ease').trim()
+      popupMotion?.cancel()
+      popupMotion = undefined
+      popupElement.inert = !open
+      if (open) popupElement.hidden = false
+      function finish() {
+        if (!open) {
+          popupElement.hidden = true
+          popupOverlay.setPosition(undefined)
+        }
+      }
+      const to = open ? 1 : 0
+      if (!duration || from === to) { finish(); return }
+      const motion = popupElement.animate([{ opacity: from }, { opacity: to }], { duration, easing, fill: 'forwards' })
+      popupMotion = motion
+      void motion.finished.then(() => {
+        if (popupMotion !== motion) return
+        finish()
+        popupMotion = undefined
+        motion.cancel()
+      }, () => {})
+    }
 
-    popupClose.addEventListener('click', () => {
-      popupOverlay.setPosition(undefined)
-      popupElement.hidden = true
+    function closePopup() {
+      if (!popupLayerId) return
+      popupLayerId = undefined
+      if (popupElement.contains(document.activeElement)) mapTarget.focus({ preventScroll: true })
+      animatePopup(false)
+    }
+
+    map.on('singleclick', event => {
+      const hit = map.forEachFeatureAtPixel(event.pixel, (feature, layer) => {
+        const node = popupNodes.find(node => runtime.getLayer(node.id) === layer)
+        return node ? { node, properties: feature.getProperties() } : undefined
+      })
+      if (!hit) { closePopup(); return }
+      const opening = !popupLayerId
+      popupLayerId = hit.node.id
+      showPopup(hit.node, hit.properties)
+      popupOverlay.setPosition(event.coordinate)
+      if (opening) animatePopup(true)
     })
+
+    popupClose.addEventListener('click', closePopup, { signal: startup.signal })
+    window.addEventListener('keydown', event => {
+      if (event.key !== 'Escape' || event.defaultPrevented || event.isComposing || event.repeat || !popupLayerId) return
+      event.preventDefault()
+      closePopup()
+    }, { signal: startup.signal })
+    const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)')
+    reducedMotion.addEventListener('change', () => {
+      if (reducedMotion.matches && popupMotion) animatePopup(Boolean(popupLayerId))
+    }, { signal: startup.signal })
+    startup.signal.addEventListener('abort', () => popupMotion?.cancel(), { once: true })
 
     renderLayerSwitcher(scene, (id, visible) => {
       try { sceneController.setNodeVisible(id, visible) }
@@ -146,6 +198,8 @@ async function start(): Promise<void> {
         if (state.status === 'error') showError(String(state.error))
         if (state.status === 'ready') {
           selection?.refresh()
+          const layer = popupLayerId ? runtime.getLayer(popupLayerId) : undefined
+          if (popupLayerId && !map.getLayerGroup().getLayerStatesArray().some(item => item.layer === layer && item.visible)) closePopup()
           refreshRuntimeStatus()
         }
       })
@@ -286,20 +340,14 @@ function renderLegend(manifest: SceneDocument): void {
   )
 }
 
-function showPopup(event: { layerId: string; properties: Record<string, unknown>; coordinate: number[] }, overlay: Overlay): void {
-  const layer = sceneController.getDocument().nodes.find(
-    (candidate): candidate is VectorNode => candidate.id === event.layerId && candidate.type === 'vector'
-  )
-  const popup = layer?.interaction?.popup
+function showPopup(layer: VectorNode, properties: Record<string, unknown>): void {
+  const popup = layer.interaction?.popup
   if (!popup) return
 
-  const properties = event.properties
   popupTitle.textContent = popup.titleField ? formatText(properties[popup.titleField]) : layer.name
   popupFields.replaceChildren(
     ...popup.fields.map((field) => createPopupField(field, properties[field.field]))
   )
-  popupElement.hidden = false
-  overlay.setPosition(event.coordinate)
 }
 
 function createPopupField(field: PopupField, value: unknown): HTMLElement {
