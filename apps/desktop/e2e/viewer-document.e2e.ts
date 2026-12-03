@@ -94,6 +94,7 @@ test('Viewer dismisses stale popups and reopens during exit, with reduced motion
     }).toPass({ timeout: 8000 })
   }
   await clickPoint(0, '中心点')
+  await expect(popup).toHaveAttribute('data-anchor-edge', 'bottom')
   const close = popup.getByRole('button', { name: '关闭', exact: true })
   await close.focus()
   await popup.evaluate(element => {
@@ -114,9 +115,64 @@ test('Viewer dismisses stale popups and reopens during exit, with reduced motion
   await clickPoint(0, '中心点')
   await expect(page.locator('html')).toHaveAttribute('data-color-scheme', 'dark')
   expect(await popup.evaluate(element => element.getAnimations().length)).toBe(0)
+  expect(await popup.evaluate(element => getComputedStyle(element, '::after').backgroundColor))
+    .toBe(await popup.evaluate(element => getComputedStyle(element).backgroundColor))
   await page.getByRole('checkbox', { name: '观测点分组', exact: true }).uncheck()
   await expect(popup).toBeHidden()
   await expect(page.getByRole('checkbox', { name: '观测点分组', exact: true })).toBeFocused()
+})
+
+test('Viewer keeps an edge popup inside the viewport without panning the map', async ({ page }) => {
+  const viewport = page.viewportSize()!
+  const center = [0, 0]
+  const clickX = 35, clickY = 145
+  const longitude = (clickX - viewport.width / 2) * 360 / 2048
+  const latitude = Math.atan(Math.sinh((viewport.height / 2 - clickY) * 2 * Math.PI / 2048)) * 180 / Math.PI
+  const fields = Array.from({ length: 12 }, (_, index) => ({ field: `detail-${index}`, label: `信息 ${index + 1}` }))
+  const scene = { version: 3, id: 'edge-popup', title: '边缘要素', activeView: 'map',
+    views: { map: { type: '2d', ...view, center } }, resources: { point: { type: 'geojson', url: './edge-point.geojson' } },
+    nodes: [{ type: 'vector', id: 'point', name: '边缘要素图层', resource: 'point', visible: true, style,
+      interaction: { popup: { titleField: 'name', fields } } }] }
+  await page.route('**/fixtures/edge-popup.json', route => route.request().isNavigationRequest()
+    ? route.continue() : route.fulfill({ json: scene }))
+  await page.route('**/fixtures/edge-point.geojson', route => route.fulfill({ json: { type: 'FeatureCollection', features: [{
+    type: 'Feature', geometry: { type: 'Point', coordinates: [longitude, latitude] },
+    properties: { name: '左上观测点', ...Object.fromEntries(fields.map(field => [field.field, '地理观测信息'])) }
+  }] } }))
+  await page.goto('/?scene=./fixtures/edge-popup.json')
+  await expect(page.locator('#scene-status')).toHaveText('场景已加载')
+  const popup = page.locator('#popup')
+  async function openAtAnchor() {
+    await expect(async () => {
+      await page.mouse.click(clickX, clickY)
+      await expect(popup).toBeVisible({ timeout: 1000 })
+    }).toPass({ timeout: 10000 })
+    await expect(popup.getByRole('heading')).toHaveText('左上观测点')
+  }
+  await openAtAnchor()
+  const bounds = (await popup.boundingBox())!
+  expect(bounds.x).toBeGreaterThanOrEqual(11)
+  expect(bounds.y).toBeGreaterThanOrEqual(clickY)
+  expect(bounds.x + bounds.width).toBeLessThanOrEqual(viewport.width - 11)
+  expect(bounds.y + bounds.height).toBeLessThanOrEqual(viewport.height - 11)
+  await expect(popup).toHaveAttribute('data-anchor-edge', 'top')
+  await expect(popup).toHaveCSS('backdrop-filter', 'none')
+  await popup.getByRole('button', { name: '关闭', exact: true }).click()
+  await expect(popup).toBeHidden()
+  await openAtAnchor()
+  const beforeResize = (await popup.boundingBox())!
+  await page.setViewportSize({ width: viewport.width + 80, height: viewport.height - 50 })
+  await expect.poll(async () => (await popup.boundingBox())!.y).toBeLessThan(beforeResize.y - 15)
+  const resized = (await popup.boundingBox())!
+  expect(resized.y).toBeGreaterThanOrEqual(11)
+  expect(resized.y + resized.height).toBeLessThanOrEqual(viewport.height - 61)
+
+  const dragX = viewport.width + 55, dragY = (viewport.height - 50) / 2
+  await page.mouse.move(dragX, dragY)
+  await page.mouse.down()
+  await page.mouse.move(dragX - 180, dragY, { steps: 12 })
+  await page.mouse.up()
+  await expect(popup).toBeHidden({ timeout: 4000 })
 })
 
 test('Viewer prepares a real GLB while hidden before publishing the city scene', async ({ page }) => {
