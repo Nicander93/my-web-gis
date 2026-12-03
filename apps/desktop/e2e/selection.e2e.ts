@@ -631,3 +631,55 @@ test('属性弹窗靠边时保持视图，拖动期间贴边并在锚点移出�
   await page.mouse.up()
   await expect(popup).toBeHidden()
 })
+
+test('属性弹窗避开检查器，面板最大化时暂隐并在还原后恢复', async ({ page }) => {
+  await page.getByRole('button', { name: '图层属性', exact: true }).click()
+  await page.locator('summary').filter({ hasText: '属性弹窗' }).click()
+  await page.getByRole('checkbox', { name: '弹窗显示字段 name', exact: true }).check()
+  await page.getByRole('button', { name: '平移', exact: true }).click()
+  await waitForMapResize(page)
+  const panel = page.getByRole('complementary', { name: '检查器面板' })
+  const panelBounds = (await panel.boundingBox())!
+  const viewport = (await page.locator('.ol-viewport').boundingBox())!
+  const first = (await mapState(page)).positions[0].pixel
+  const preferredX = panelBounds.x - viewport.x - 32
+  await page.evaluate(async ({ first, preferredX }) => {
+    const url = performance.getEntriesByType('resource').map(entry => entry.name)
+      .filter(entry => new URL(entry).pathname === '/src/engine-host/map-runtime-host.ts').at(-1)
+    const { getMapRuntime } = await import(url ?? '/src/engine-host/map-runtime-host.ts')
+    const map = getMapRuntime()!.getMap(), view = map.getView(), resolution = view.getResolution()!
+    view.adjustCenter([(first[0] - preferredX) * resolution, (100 - first[1]) * resolution])
+    map.renderSync()
+  }, { first, preferredX })
+  const initial = await mapState(page)
+  const [x, y] = initial.positions[0].pixel
+  await page.mouse.click(viewport.x + x, viewport.y + y)
+  const popup = page.getByRole('dialog', { name: '要素属性弹窗' })
+  const close = popup.getByRole('button', { name: '关闭属性弹窗' })
+  await expect(popup).toContainText('Point 0')
+  await expect.poll(async () => {
+    const box = await popup.boundingBox()
+    return Boolean(box && box.x + box.width <= panelBounds.x - 4)
+  }).toBe(true)
+  await close.click({ trial: true })
+  await panel.getByRole('button', { name: /^最大化/ }).click()
+  await expect(popup).toBeHidden()
+  await panel.getByRole('button', { name: /^还原/ }).click()
+  await expect(popup).toContainText('Point 0')
+  await panel.getByLabel(/停靠位置$/).selectOption('floating')
+  const title = (await panel.getByRole('heading').first().boundingBox())!
+  const panelBefore = (await panel.boundingBox())!
+  await page.mouse.move(title.x + title.width / 2, title.y + title.height / 2)
+  await page.mouse.down()
+  await page.mouse.move(title.x + title.width / 2 - 190, title.y + title.height / 2 + 30, { steps: 12 })
+  await expect.poll(async () => {
+    const float = await panel.boundingBox(), box = await popup.boundingBox()
+    return Boolean(float && box && float.x < panelBefore.x - 100 && (
+      box.x + box.width <= float.x || box.x >= float.x + float.width ||
+      box.y + box.height <= float.y || box.y >= float.y + float.height
+    ))
+  }).toBe(true)
+  await page.mouse.up()
+  await close.click({ trial: true })
+  expect((await mapState(page)).center).toEqual(initial.center)
+})
