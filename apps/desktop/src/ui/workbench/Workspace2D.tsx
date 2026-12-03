@@ -33,10 +33,12 @@ import { editCommands } from '@/commands/edit.commands'
 /** 二维地图工作台：左右下浮动面板覆盖完整地图视口，不改变地图尺寸和定位中心。 */
 export function Workspace2D({
   processing,
-  onCloseProcessing
+  onCloseProcessing,
+  onOpenBasemap
 }: {
   processing?: ReactNode
   onCloseProcessing?: () => void
+  onOpenBasemap(): void
 }) {
   const project = useProjectStore((state) => state.project)
   const inspectorId = useWorkbenchStore((state) => state.inspectorLayerId)
@@ -142,6 +144,7 @@ export function Workspace2D({
       >
         <LayerPanel
           searchOpen={layerSearchOpen}
+          onOpenBasemap={onOpenBasemap}
           onCloseSearch={() => {
             setLayerSearchOpen(false)
             layerSearchButtonRef.current?.focus()

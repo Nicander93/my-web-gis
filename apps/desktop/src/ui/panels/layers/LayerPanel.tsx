@@ -1,3 +1,4 @@
+import { Button as AntButton } from 'antd'
 import { layerConfigurationCommands } from '@/commands/layer-configuration.commands'
 import { layerContentCommands } from '@/commands/layer-content.commands'
 import { requireMapContent } from '@desktop-webgis/project'
@@ -102,9 +103,10 @@ interface MenuState {
 interface LayerPanelProps {
   searchOpen: boolean
   onCloseSearch(): void
+  onOpenBasemap(): void
 }
 
-export function LayerPanel({ searchOpen, onCloseSearch }: LayerPanelProps) {
+export function LayerPanel({ searchOpen, onCloseSearch, onOpenBasemap }: LayerPanelProps) {
   const editLayerId = useWorkbenchStore((state) => state.editLayerId)
   const pendingByDataset = new Map(useFeatureEditState().datasets.map(dataset => [dataset.datasetId, dataset.pendingCount]))
   const [deletingGroup, setDeletingGroup] = useState<LayerGroup | null>(null)
@@ -480,6 +482,7 @@ export function LayerPanel({ searchOpen, onCloseSearch }: LayerPanelProps) {
             >
               添加数据
             </button>
+            <AntButton type="text" onClick={onOpenBasemap}>切换底图</AntButton>
           </div>
         )}
         {requireMapContent(tree).layers.length > 0 && filteredEmpty && (
