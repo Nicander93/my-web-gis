@@ -1,15 +1,17 @@
 import { useFeaturesByDataset, featureData } from '@/project/datasets/feature-data'
 import { requireMapContent } from '@desktop-webgis/project'
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import Feature from 'ol/Feature'
 import Overlay from 'ol/Overlay'
 import { useProjectStore } from '@/project/project.store'
 import { useWorkbenchStore } from '@/stores/workbench.store'
 import { getActiveEditTool, getMapRuntime } from '@/engine-host/map-runtime-host'
-import { motionDuration } from '@/platform/motion-preference'
 
 interface PopupTarget { layerId: string; featureId: string; coordinate: number[] }
+
+const margin = 12
+const gap = 10
 
 function displayValue(value: unknown, format?: string): string {
   if (value === null || value === undefined) return '—'
@@ -25,6 +27,9 @@ function displayValue(value: unknown, format?: string): string {
 export function MapPopup() {
   const [element] = useState(() => document.createElement('div'))
   const overlay = useRef<Overlay | null>(null)
+  const popup = useRef<HTMLDivElement>(null)
+  const popupSize = useRef<{ width: number; height: number } | null>(null)
+  const popupSide = useRef({ right: true, above: true })
   const current = useRef<PopupTarget | null>(null)
   const [target, setTarget] = useState<PopupTarget | null>(null)
   const project = useProjectStore(state => state.project)
@@ -34,13 +39,35 @@ export function MapPopup() {
   const layer = requireMapContent(project).layers.find(item => item.id === target?.layerId)
   const feature = layer && features[layer.datasetId]?.find(item => item.id === target?.featureId)
   const definition = layer?.interaction?.popup
-  const close = useCallback(() => { current.current = null; setTarget(null) }, [])
+  const close = useCallback(() => {
+    if (popup.current?.contains(document.activeElement)) popup.current.closest<HTMLElement>('.map-canvas')?.focus({ preventScroll: true })
+    current.current = null
+    setTarget(null)
+  }, [])
+
+  const place = useCallback((phase: 'open' | 'moving' | 'settled' = 'moving') => {
+    const mounted = overlay.current, size = popupSize.current, anchor = current.current?.coordinate
+    const map = mounted?.getMap(), viewport = map?.getSize()
+    const pixel = anchor && map?.getPixelFromCoordinate(anchor)
+    if (!mounted || !viewport || !pixel || !size) return
+    const [x, y] = pixel, [width, height] = viewport
+    if (phase === 'settled' && (x < 0 || y < 0 || x > width || y > height)) { close(); return }
+
+    // 拖动时沿用打开方向，靠近边缘时不会突然翻到锚点另一侧。
+    if (phase === 'open') popupSide.current = { right: x + gap + size.width <= width - margin, above: y - size.height - gap >= margin }
+    const left = popupSide.current.right ? x + gap : x - size.width - gap
+    const top = popupSide.current.above ? y - size.height - gap : y + gap
+    const dx = Math.round((Math.max(margin, Math.min(left, width - size.width - margin)) - x) * 100) / 100
+    const dy = Math.round((Math.max(margin, Math.min(top, height - size.height - margin)) - y) * 100) / 100
+    const [oldX, oldY] = mounted.getOffset()
+    if (dx !== oldX || dy !== oldY) mounted.setOffset([dx, dy])
+  }, [close])
 
   useEffect(() => {
     const runtime = getMapRuntime()
     if (!runtime) return
     const map = runtime.getMap()
-    const mounted = new Overlay({ element, positioning: 'bottom-left', offset: [10, -10], stopEvent: true })
+    const mounted = new Overlay({ element, positioning: 'top-left', stopEvent: true })
     overlay.current = mounted
     map.addOverlay(mounted)
     const click = (event: { pixel: number[]; coordinate: number[] }) => {
@@ -57,34 +84,49 @@ export function MapPopup() {
         if (!stateFeatureData[candidate.datasetId]?.some(item => item.id === String(id))) return undefined
         return { layerId: candidate.id, featureId: String(id), coordinate: event.coordinate }
       }, { hitTolerance: 6 })
-      current.current = hit ?? null
-      setTarget(hit ?? null)
+      if (!hit) { close(); return }
+      current.current = hit
+      setTarget(hit)
     }
     const verify = () => {
       const value = current.current
       if (!value) return
       const native = runtime.registry.getVector(value.layerId)?.getSource()?.getFeatureById(value.featureId)
       if (!(native instanceof Feature) || !runtime.isLayerVisible(value.layerId) || !runtime.isFeatureIncluded(value.layerId, native)) close()
+      else place()
     }
+    const settle = () => place('settled')
+    const observer = new ResizeObserver(([entry]) => {
+      const box = entry.borderBoxSize?.[0]
+      if (!box?.inlineSize || !box.blockSize) return
+      popupSize.current = { width: box.inlineSize, height: box.blockSize }
+      place()
+    })
+    if (popup.current) observer.observe(popup.current, { box: 'border-box' })
     map.on('singleclick', click)
     map.on('postrender', verify)
+    map.on('moveend', settle)
     return () => {
-      map.un('singleclick', click); map.un('postrender', verify)
+      observer.disconnect()
+      map.un('singleclick', click); map.un('postrender', verify); map.un('moveend', settle)
       map.removeOverlay(mounted); mounted.setElement(undefined)
       overlay.current = null; current.current = null
     }
-  }, [close, element])
+  }, [close, element, place])
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     overlay.current?.setPosition(target?.coordinate)
-    if (target) overlay.current?.panIntoView({ margin: 12, animation: { duration: motionDuration(100) } })
-  }, [target])
+    if (!target || !popup.current) return
+    const { width, height } = popup.current.getBoundingClientRect()
+    popupSize.current = { width, height }
+    place('open')
+  }, [target, place])
   useEffect(() => { close() }, [requireMapContent(project).crs, close])
   useEffect(() => {
     if (identifyActive || !feature || !definition?.fields.length || !['select', 'pan'].includes(activeTool)) close()
   }, [feature, definition, activeTool, identifyActive, close])
 
-  return createPortal(<div className="map-popup" role="dialog" aria-label="要素属性弹窗" hidden={!target || !feature || !definition}
+  return createPortal(<div ref={popup} className="map-popup" role="dialog" aria-label="要素属性弹窗" hidden={!target || !feature || !definition}
     onPointerDown={event => event.stopPropagation()}
     onKeyDown={event => {
       if (event.key === 'Escape' && !event.nativeEvent.isComposing) {
