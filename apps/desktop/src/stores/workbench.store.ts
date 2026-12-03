@@ -15,6 +15,8 @@ interface WorkbenchState {
   setIdentifyActive(active: boolean): void
   pendingInspector: { layerId: string; tab: 'layer' | 'style' | 'label' } | null
   setPendingInspector(request: WorkbenchState['pendingInspector']): void
+  missingBasemapCredentialEpoch: number | null
+  setMissingBasemapCredentialEpoch(epoch: number | null): void
   mapReadout: string
   setMapReadout(value: string): void
   setRightTask(task: WorkbenchState['rightTask']): void
@@ -37,6 +39,7 @@ const initial = {
   identifyActive: false,
   cartographyDialog: null,
   pendingInspector: null,
+  missingBasemapCredentialEpoch: null,
   mapReadout: ''
 }
 
@@ -45,6 +48,7 @@ export const useWorkbenchStore = create<WorkbenchState>((set) => ({
   setCartographyDialog: cartographyDialog => set({ cartographyDialog }),
   setIdentifyActive: identifyActive => set({ identifyActive }),
   setPendingInspector: (pendingInspector) => set({ pendingInspector }),
+  setMissingBasemapCredentialEpoch: epoch => set(state => state.missingBasemapCredentialEpoch === epoch ? state : { missingBasemapCredentialEpoch: epoch }),
   setMapReadout: (mapReadout) => set({ mapReadout }),
   setRightTask: (rightTask) => set({ rightTask }),
   setEditLayer: (editLayerId) => set({ editLayerId }),

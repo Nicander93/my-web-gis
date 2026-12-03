@@ -8,17 +8,20 @@ interface EditorDialogProps {
   busy?: boolean
   onCancelBusy?(): void
   className?: string
+  fallbackFocus?(): HTMLElement | null
 }
 
 /** 模态的焦点边界、键盘退出和焦点恢复都由 Ant Design 负责。 */
-export function EditorDialog({ title, children, onClose, busy = false, onCancelBusy, className = '' }: EditorDialogProps) {
+export function EditorDialog({ title, children, onClose, busy = false, onCancelBusy, className = '', fallbackFocus }: EditorDialogProps) {
   const body = useRef<HTMLDivElement>(null)
   const trigger = useRef<HTMLElement | null>(typeof document !== 'undefined' && document.activeElement instanceof HTMLElement
     ? document.activeElement : null)
   useLayoutEffect(() => () => {
     // 宿主会直接移除这个组件，所以 Modal 不能等待 open=false 的过渡。
     queueMicrotask(() => {
-      if (!body.current?.isConnected && trigger.current?.isConnected) trigger.current.focus()
+      if (body.current?.isConnected) return
+      if (trigger.current?.isConnected) trigger.current.focus()
+      else if (document.activeElement === document.body) fallbackFocus?.()?.focus({ preventScroll: true })
     })
   }, [])
   return <Modal open title={title} footer={null} centered width={620}

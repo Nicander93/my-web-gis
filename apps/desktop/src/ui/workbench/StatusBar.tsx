@@ -24,7 +24,7 @@ const TOOL_LABELS: Record<EditTool, string> = {
 }
 
 /** 状态栏集中显示工作目标和地图读数，消息保留完整内容供悬停查看。 */
-export function StatusBar() {
+export function StatusBar({ onOpenBasemap }: { onOpenBasemap(): void }) {
   const message = useSyncExternalStore(subscribeCommandStatus, getCommandStatus)
   const tool = useWorkbenchStore((state) => state.activeTool)
   const readout = useWorkbenchStore((state) => state.mapReadout)
@@ -35,11 +35,18 @@ export function StatusBar() {
   const { saving: savingData, unsavedCount } = useFeatureEditState()
   const target = requireMapContent(project).layers.find((layer) => layer.id === editLayerId)
   const epoch = useProjectStore(state => state.projectEpoch)
+  const missingBasemapCredential = useWorkbenchStore(state => state.missingBasemapCredentialEpoch === epoch)
   const entries = useTaskLogStore(state => state.entries)
   const running = entries.filter(entry => entry.projectEpoch === epoch && entry.status === 'running').length
   const identify = useWorkbenchStore(state => state.identifyActive)
   return (
     <footer className="status-bar">
+      {missingBasemapCredential && (
+        <Button variant="ghost" className="status-item status-item--pending" onClick={onOpenBasemap}
+          aria-label="补填天地图密钥" title="当前临时显示 OpenStreetMap，点击补填天地图密钥">
+          补填底图密钥
+        </Button>
+      )}
       <span className="status-message" role="status" title={message}>
         {message || '就绪'}
       </span>
