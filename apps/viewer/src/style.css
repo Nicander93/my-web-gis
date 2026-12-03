@@ -175,23 +175,37 @@ body {
 }
 
 .feature-popup {
+  --popup-background: rgb(250 252 255 / 97%);
+  backdrop-filter: none;
+  background: var(--popup-background);
   width: min(310px, calc(100vw - 32px));
-  max-height: min(420px, calc(100vh - 60px));
-  padding: 17px;
-  overflow: auto;
   border-radius: 14px;
 }
 
-.feature-popup::after {
+:root[data-color-scheme="dark"] .feature-popup {
+  --popup-background: rgb(15 23 42 / 97%);
+  background: var(--popup-background);
+}
+
+.popup-content {
+  max-height: min(420px, calc(100dvh - 60px));
+  padding: 17px;
+  overflow: auto;
+}
+
+.feature-popup:is([data-anchor-edge="top"], [data-anchor-edge="bottom"])::after {
   position: absolute;
-  bottom: -7px;
-  left: calc(50% - 7px);
+  left: var(--popup-anchor-x);
   width: 14px;
   height: 14px;
-  background: rgb(250 252 255 / 96%);
+  background: var(--popup-background);
   content: "";
-  transform: rotate(45deg);
+  transform: translateX(-50%) rotate(45deg);
+  pointer-events: none;
 }
+
+.feature-popup[data-anchor-edge="top"]::after { top: -7px; }
+.feature-popup[data-anchor-edge="bottom"]::after { bottom: -7px; }
 
 .feature-popup h2 {
   margin: 0 28px 12px 0;
@@ -200,6 +214,7 @@ body {
 
 .popup-close {
   position: absolute;
+  z-index: 1;
   top: 9px;
   right: 9px;
   width: 28px;

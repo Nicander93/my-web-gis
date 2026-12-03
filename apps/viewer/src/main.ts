@@ -121,8 +121,7 @@ async function start(): Promise<void> {
     if (widgets.mousePosition) map.addControl(new MousePosition())
     const popupOverlay = new Overlay({
       element: popupElement,
-      positioning: 'bottom-center',
-      offset: [0, -14],
+      positioning: 'top-left',
       stopEvent: true
     })
     map.addOverlay(popupOverlay)
@@ -166,6 +165,33 @@ async function start(): Promise<void> {
       animatePopup(false)
     }
 
+    function positionPopup(pixel: number[]) {
+      const size = map.getSize()
+      if (!size) return
+      const [x, y] = pixel, [width, height] = size
+      const { width: popupWidth, height: popupHeight } = popupElement.getBoundingClientRect()
+      const margin = 12, gap = 14
+      const above = y - popupHeight - gap
+      const preferredTop = above >= margin ? above : y + gap
+      const left = Math.max(margin, Math.min(x - popupWidth / 2, width - popupWidth - margin))
+      const top = Math.max(margin, Math.min(preferredTop, height - popupHeight - margin))
+      // 调整弹窗位置，保持地图和被点选对象在原来的位置。
+      popupElement.dataset.anchorEdge = top >= y ? 'top' : top + popupHeight <= y ? 'bottom' : ''
+      popupElement.style.setProperty('--popup-anchor-x', `${Math.max(12, Math.min(x - left, popupWidth - 12))}px`)
+      popupOverlay.setOffset([left - x, top - y])
+    }
+
+    function alignVisiblePopup() {
+      const coordinate = popupOverlay.getPosition()
+      const size = map.getSize()
+      if (!popupLayerId || !coordinate || !size) return
+      const pixel = map.getPixelFromCoordinate(coordinate)
+      if (!pixel) return
+      const [x, y] = pixel
+      if (x < 0 || x > size[0] || y < 0 || y > size[1]) closePopup()
+      else positionPopup(pixel)
+    }
+
     map.on('singleclick', event => {
       const hit = map.forEachFeatureAtPixel(event.pixel, (feature, layer) => {
         const node = popupNodes.find(node => runtime.getLayer(node.id) === layer)
@@ -177,6 +203,11 @@ async function start(): Promise<void> {
       showPopup(hit.node, hit.properties)
       popupOverlay.setPosition(event.coordinate)
       if (opening) animatePopup(true)
+      positionPopup(event.pixel)
+    })
+    map.on('moveend', alignVisiblePopup)
+    map.on('change:size', () => {
+      if (popupLayerId) map.once('postrender', alignVisiblePopup)
     })
 
     popupClose.addEventListener('click', closePopup, { signal: startup.signal })
