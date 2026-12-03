@@ -30,7 +30,6 @@ import {
 import { ToolbarButton } from '@/ui/components/ToolbarButton'
 import { SnappingControl } from './SnappingControl'
 import { PolygonEditControls } from '@/ui/panels/editing/PolygonEditControls'
-import { BasemapDialog } from '@/ui/panels/map/BasemapDialog'
 import { projectCommands } from '@/commands/project.commands'
 import { editCommands } from '@/commands/edit.commands'
 import { mapCommands } from '@/commands/map.commands'
@@ -60,10 +59,9 @@ function Group({ label, children }: { label: string; children: ReactNode }) {
 }
 
 /** 两行任务功能区；低频命令由菜单与图层上下文菜单提供。 */
-export function Toolbar() {
+export function Toolbar({ onOpenBasemap }: { onOpenBasemap(): void }) {
   const saving = useSaveStore((state) => state.pending > 0)
   const [tab, setTab] = useState<Tab>('map')
-  const [basemapOpen, setBasemapOpen] = useState(false)
   const project = useProjectStore((state) => state.project)
   const browsedId = useLayerViewStore((state) => state.selectedLayerId)
   const selection = useLayerViewStore((state) => state.selection)
@@ -174,7 +172,7 @@ export function Toolbar() {
         {tab === 'map' && (
           <>
             <Group label="导航">
-              <ToolbarButton icon={Map} label="底图" onClick={() => setBasemapOpen(true)} />
+              <ToolbarButton icon={Map} label="底图" onClick={onOpenBasemap} />
               <ToolbarButton
                 icon={Move}
                 label="平移"
@@ -384,7 +382,6 @@ export function Toolbar() {
         )}
 
       </div>
-      {basemapOpen && <BasemapDialog current={requireMapContent(project).basemap} onClose={() => setBasemapOpen(false)} />}
     </section>
   )
 }

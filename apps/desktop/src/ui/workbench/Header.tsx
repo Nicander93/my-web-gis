@@ -7,7 +7,7 @@ import { WindowControls } from './header/WindowControls'
 import { RecoveryDraftHost } from '@/ui/panels/project/RecoveryDraftHost'
 
 /** 项目身份与完整菜单常驻，常用命令按任务分组。 */
-export function Header({ showToolbar = true }: { showToolbar?: boolean }) {
+export function Header({ showToolbar = true, onOpenBasemap }: { showToolbar?: boolean; onOpenBasemap(): void }) {
   const project = useProjectStore((state) => state.project)
   const dirty = useProjectStore((state) => state.dirty)
   const type = getProjectType(project)
@@ -49,7 +49,7 @@ export function Header({ showToolbar = true }: { showToolbar?: boolean }) {
         <RecoveryDraftHost />
         {native && <WindowControls />}
       </div>
-      {type === '2d' && showToolbar && <Toolbar />}
+      {type === '2d' && showToolbar && <Toolbar onOpenBasemap={onOpenBasemap} />}
     </header>
   )
 }

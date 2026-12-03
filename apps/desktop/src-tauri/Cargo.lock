@@ -597,7 +597,7 @@ dependencies = [
 
 [[package]]
 name = "desktop-webgis"
-version = "0.1.17"
+version = "0.1.18"
 dependencies = [
  "keyring",
  "reqwest 0.12.28",

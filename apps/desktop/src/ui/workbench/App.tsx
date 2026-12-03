@@ -5,6 +5,7 @@ import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import { Header } from './Header'
 import { StatusBar } from './StatusBar'
 import { Workspace2D } from './Workspace2D'
+import { BasemapDialog } from '@/ui/panels/map/BasemapDialog'
 import { AddDataDialog } from '@/ui/panels/add-data/AddDataDialog'
 import { useWorkspaceFileDrop } from '@/ui/panels/add-data/use-workspace-file-drop'
 import { ExportDialog } from '@/ui/panels/export/ExportDialog'
@@ -68,6 +69,8 @@ export default function App() {
   const [helpPage, setHelpPage] = useState<HelpDialogPage | null>(null)
   const [replacementAction, setReplacementAction] = useState<ProjectReplacementAction | null>(null)
   const replacementResolve = useRef<((decision: ProjectReplacementDecision) => void) | null>(null)
+  const [basemapEpoch, setBasemapEpoch] = useState<number | null>(null)
+  const openBasemap = () => setBasemapEpoch(projectEpoch)
   const [addDataOpen, setAddDataOpen] = useState(false)
   const [droppedFile, setDroppedFile] = useState<File | string | null>(null)
   const acceptsDataDrop = hasProject && projectType === '2d'
@@ -232,7 +235,7 @@ export default function App() {
     <div
       className={`desktop-app${projectType === '3d' ? ' desktop-app--scene3d' : ''}`}
     >
-      <Header showToolbar={hasProject} />
+      <Header showToolbar={hasProject} onOpenBasemap={openBasemap} />
       {draggingFile && <div className="workspace-file-drop" role="status">{acceptsDataDrop ? '松开以打开项目、导入场景或添加数据' : '松开以打开项目或导入场景'} · 一次一个文件</div>}
       {!hasProject ? (
         <ProjectStartScreen />
@@ -249,6 +252,7 @@ export default function App() {
             )
           }
           onCloseProcessing={closeProcessing}
+          onOpenBasemap={openBasemap}
         />
       ) : (
         <Suspense fallback={<p className="workspace-loading" role="status">正在准备三维场景…</p>}>
@@ -256,6 +260,9 @@ export default function App() {
         </Suspense>
       )}
       {hasProject && projectType === '2d' && <StatusBar />}
+      {hasProject && projectType === '2d' && basemapEpoch === projectEpoch && (
+        <BasemapDialog current={requireMapContent(project).basemap} onClose={() => setBasemapEpoch(null)} />
+      )}
       {newProjectOpen && (
         <NewProjectDialog onClose={() => setNewProjectOpen(false)} />
       )}
