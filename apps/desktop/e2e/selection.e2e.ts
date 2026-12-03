@@ -585,3 +585,49 @@ test('a deliberate click after a box is accepted and keeps selection on pan', as
   expect(after.selection).toEqual([point.id])
   expect(after.center).not.toEqual(state.center)
 })
+
+test('属性弹窗靠边时保持视图，拖动期间贴边并在锚点移出后关闭', async ({ page }, info) => {
+  if (info.project.name === 'compact') await page.emulateMedia({ reducedMotion: 'reduce', colorScheme: 'dark' })
+  await page.getByRole('button', { name: '图层属性', exact: true }).click()
+  await page.locator('summary').filter({ hasText: '属性弹窗' }).click()
+  await page.getByRole('checkbox', { name: '弹窗显示字段 name', exact: true }).check()
+  await page.getByRole('button', { name: '收起右侧面板', exact: true }).click()
+  await page.getByRole('button', { name: '平移', exact: true }).click()
+  await waitForMapResize(page)
+  const first = (await mapState(page)).positions[0].pixel
+  await page.evaluate(async pixel => {
+    const hostUrl = performance.getEntriesByType('resource').map(entry => entry.name)
+      .filter(url => new URL(url).pathname === '/src/engine-host/map-runtime-host.ts').at(-1)
+    const { getMapRuntime } = await import(hostUrl ?? '/src/engine-host/map-runtime-host.ts')
+    const map = getMapRuntime()!.getMap(), view = map.getView()
+    const width = map.getSize()![0], resolution = view.getResolution()!
+    view.adjustCenter([(pixel[0] - width + 60) * resolution, (40 - pixel[1]) * resolution])
+    map.renderSync()
+  }, first)
+  const state = await mapState(page)
+  const bounds = (await page.locator('.ol-viewport').boundingBox())!
+  const [x, y] = state.positions[0].pixel
+  expect(await page.evaluate(([x, y]) => Boolean(document.elementFromPoint(x, y)?.closest('.ol-viewport')), [bounds.x + x, bounds.y + y])).toBe(true)
+  await page.mouse.click(bounds.x + x, bounds.y + y)
+  const popup = page.getByRole('dialog', { name: '要素属性弹窗' })
+  await expect(popup).toContainText('Point 0')
+  expect((await mapState(page)).center).toEqual(state.center)
+  const startsInside = await popup.boundingBox()
+  expect(startsInside!.x + startsInside!.width).toBeLessThanOrEqual(bounds.x + bounds.width - 10)
+  if (info.project.name === 'compact') await expect(popup).toHaveCSS('animation-duration', '0s')
+  const reads = await popup.evaluateHandle(element => {
+    let count = 0
+    const measure = element.getBoundingClientRect.bind(element)
+    element.getBoundingClientRect = () => { count++; return measure() }
+    return () => count
+  })
+  await page.mouse.move(bounds.x + bounds.width / 2, bounds.y + 150)
+  await page.mouse.down()
+  await page.mouse.move(bounds.x + bounds.width / 2 + 150, bounds.y + 150, { steps: 12 })
+  await expect(popup).toBeVisible()
+  expect(await reads.evaluate(count => count())).toBe(0)
+  const duringDrag = await popup.boundingBox()
+  expect(duringDrag!.x + duringDrag!.width).toBeLessThanOrEqual(bounds.x + bounds.width - 10)
+  await page.mouse.up()
+  await expect(popup).toBeHidden()
+})
