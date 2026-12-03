@@ -171,9 +171,12 @@ test('三维预览保留搜索、面板实例和画布，按 Esc 恢复操作', 
   const covered = { x: editorBounds.x + editorBounds.width / 2, y: editorBounds.y - 2 }
   expect(await canvas.evaluate((element, point) => document.elementFromPoint(point.x, point.y) === element, covered)).toBe(false)
   const enter = page.getByRole('button', { name: '预览', exact: true })
+  await expect(enter).toHaveCSS('transition-property', 'none')
+  await expect(enter).toHaveAttribute('aria-pressed', 'false')
   const originalButton = (await enter.boundingBox())!
   await enter.click()
   const exit = page.getByRole('button', { name: '退出预览', exact: true })
+  await expect(exit).toHaveAttribute('aria-pressed', 'true')
   await expect(exit).toBeFocused()
   const exitButton = (await exit.boundingBox())!
   expect(Math.abs(exitButton.x + exitButton.width - originalButton.x - originalButton.width)).toBeLessThan(1)
