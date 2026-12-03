@@ -259,7 +259,7 @@ export default function App() {
           <Workspace3D key={`${project.metadata.id}:${projectEpoch}`} />
         </Suspense>
       )}
-      {hasProject && projectType === '2d' && <StatusBar />}
+      {hasProject && projectType === '2d' && <StatusBar onOpenBasemap={openBasemap} />}
       {hasProject && projectType === '2d' && basemapEpoch === projectEpoch && (
         <BasemapDialog current={requireMapContent(project).basemap} onClose={() => setBasemapEpoch(null)} />
       )}

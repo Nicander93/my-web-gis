@@ -232,6 +232,8 @@ export function mountMapRuntime(
 export function unmountMapRuntime(): void {
   propertyPreviews.clear()
   viewOwner = null
+  basemapCredentialLookup = undefined
+  useWorkbenchStore.getState().setMissingBasemapCredentialEpoch(null)
   snappingUnsub?.()
   snappingUnsub = null
   removeGeometryDraftCheck?.()
@@ -286,15 +288,21 @@ export function syncMapFromProject(): void {
       scene.resources[node.resource] = { type: 'xyz', url: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png', attribution: '© OpenStreetMap contributors' }
     }
     if (basemapCredentialLookup?.epoch !== state.projectEpoch || basemapCredentialLookup.key !== key) {
-      basemapCredentialLookup = { epoch: state.projectEpoch, key }
+      const lookup = { epoch: state.projectEpoch, key }
+      basemapCredentialLookup = lookup
+      useWorkbenchStore.getState().setMissingBasemapCredentialEpoch(null)
       void ensureCredentialLoaded(key).then(credential => {
         const now = useProjectStore.getState()
-        if (now.projectEpoch !== state.projectEpoch || now.project.content.kind !== 'map2d' ||
+        if (basemapCredentialLookup !== lookup || runtime !== current || now.projectEpoch !== lookup.epoch || now.project.content.kind !== 'map2d' ||
           !('credential' in now.project.content.basemap) || now.project.content.basemap.credential !== key) return
         if (credential) syncMapFromProject()
-        else emitCommandStatus('当前底图缺少本机密钥，已临时显示 OpenStreetMap。可在「底图」中重新配置。')
+        else if (now.project.content.basemap.type === 'tianditu') useWorkbenchStore.getState().setMissingBasemapCredentialEpoch(lookup.epoch)
+        else emitCommandStatus('当前底图缺少本机密钥，已临时显示 OpenStreetMap。')
       })
     }
+  } else if (basemapCredentialLookup) {
+    basemapCredentialLookup = undefined
+    useWorkbenchStore.getState().setMissingBasemapCredentialEpoch(null)
   }
   void current.syncDocument(scene, featuresByDataset, {
     credentials: key && secret ? { [key]: secret.value } : {}, configureServiceLayer: (layer, resource) => configureMapServiceLayer(layer, resource)

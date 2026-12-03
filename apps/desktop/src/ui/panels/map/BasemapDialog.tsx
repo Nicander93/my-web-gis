@@ -1,6 +1,8 @@
 import { useState } from 'react'
 import { Button, Input, Select } from 'antd'
 import type { BasemapConfig } from '@desktop-webgis/project'
+import { useProjectStore } from '@/project/project.store'
+import { useWorkbenchStore } from '@/stores/workbench.store'
 import { mapCommands } from '@/commands/map.commands'
 import { EditorDialog } from '@/ui/components/EditorDialog'
 
@@ -15,6 +17,8 @@ type Choice = typeof basemaps[number]['value'] | 'current'
 
 /** 选择项目底图，密钥由系统凭据库单独保存。 */
 export function BasemapDialog({ current, onClose }: { current: BasemapConfig; onClose(): void }) {
+  const epoch = useProjectStore(state => state.projectEpoch)
+  const missingCredential = useWorkbenchStore(state => state.missingBasemapCredentialEpoch === epoch)
   const [choice, setChoice] = useState<Choice>(current.type === 'tianditu' ? current.mapType
     : current.type === 'google-map-tiles' ? 'current' : current.type)
   const [template, setTemplate] = useState(current.type === 'xyz' ? current.url : '')
@@ -43,7 +47,8 @@ export function BasemapDialog({ current, onClose }: { current: BasemapConfig; on
     }
   }
 
-  return <EditorDialog title="切换底图" busy={busy} onClose={onClose}>
+  return <EditorDialog title="切换底图" busy={busy} onClose={onClose}
+    fallbackFocus={() => document.querySelector<HTMLElement>('.map-canvas')}>
     <form onSubmit={event => { event.preventDefault(); void apply() }}>
       <div className="dialog-body">
         <label className="editor-field"><span>底图来源</span>
@@ -51,9 +56,10 @@ export function BasemapDialog({ current, onClose }: { current: BasemapConfig; on
             options={current.type === 'google-map-tiles' ? [{ value: 'current', label: '保留当前底图' }, ...basemaps] : [...basemaps]}
             onChange={value => { setChoice(value); setError('') }} />
         </label>
+        {tianditu && missingCredential && <p className="muted">本机缺少天地图密钥，当前临时显示 OpenStreetMap。补填后即可切回天地图。</p>}
         {tianditu && <label className="editor-field"><span>天地图服务密钥</span>
           <Input.Password aria-label="天地图服务密钥" autoComplete="off" value={token} disabled={busy}
-            placeholder={current.type === 'tianditu' ? '留空沿用本项目的密钥' : '输入天地图开放平台的密钥'}
+            placeholder={current.type === 'tianditu' && !missingCredential ? '留空沿用本项目的密钥' : '输入天地图开放平台的密钥'}
             onChange={event => setToken(event.target.value)} />
         </label>}
         {choice === 'xyz' && <>
