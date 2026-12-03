@@ -281,3 +281,31 @@ test('Viewer keeps startup actions hidden while reading a scene', async ({ page 
   await expect(page.locator('html')).toHaveAttribute('data-color-scheme', 'light')
   await expect(page.getByRole('heading', { name: '延迟地图' })).toBeVisible()
 })
+
+test('Viewer 3D keeps the feature popup inside the canvas and closes it when the object is hidden', async ({ page }) => {
+  await page.emulateMedia({ colorScheme: 'dark', reducedMotion: 'reduce' })
+  const position = [116.391, 39.907, 20]
+  const scene = { version: 3, id: 'popup-city', title: 'Popup city', activeView: 'city', resources: {}, nodes: [{
+    type: 'graphic', id: 'point', name: 'Observation point', visible: true, properties: { note: 'Alpine point' },
+    geometry: { type: 'point', heightMode: 'absolute', positions: [position] },
+    style: { color: '#158377', width: 2, pointSize: 28 }, popup: { fields: [{ field: 'note' }] }
+  }], views: { city: { type: '3d', heightReference: 'ellipsoid',
+    camera: { position: [116.391, 39.907, 2500], heading: 0, pitch: -90, roll: 0 } } } }
+  await page.route('**/scene-popup-city.json', route => route.request().isNavigationRequest() ? route.continue() : route.fulfill({ json: scene }))
+  await page.goto('/?scene=./scene-popup-city.json')
+  await expect(page.locator('#scene-status')).toHaveText('三维场景已加载', { timeout: 30_000 })
+  const canvas = page.locator('.cesium-widget canvas')
+  const bounds = (await canvas.boundingBox())!
+  await page.mouse.click(bounds.x + bounds.width / 2, bounds.y + bounds.height / 2)
+  const popup = page.getByRole('dialog', { name: '对象属性', exact: true })
+  await expect(popup).toContainText('Alpine point')
+  await expect(popup).toHaveCSS('animation-duration', '0s')
+  await expect(popup).toHaveCSS('background-color', 'rgb(15, 23, 42)')
+  const box = (await popup.boundingBox())!
+  expect(box.y).toBeGreaterThanOrEqual(bounds.y + 11)
+  expect(box.x + box.width).toBeLessThanOrEqual(bounds.x + bounds.width - 11)
+  await page.locator('#layer-list input').uncheck()
+  await expect(popup).toBeHidden()
+  await page.locator('#layer-list input').check()
+  await expect(popup).toBeHidden()
+})

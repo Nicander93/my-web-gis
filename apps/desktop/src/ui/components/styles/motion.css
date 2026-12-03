@@ -10,6 +10,7 @@
 .workspace-loading,
 .modeless-window,
 .map-popup,
+.cesium-feature-popup,
 .desktop-editor-modal .ant-modal-container,
 .workspace-file-drop {
   animation: workbench-appear var(--motion-enter) var(--motion-ease) backwards;

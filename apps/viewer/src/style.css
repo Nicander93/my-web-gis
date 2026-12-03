@@ -208,6 +208,18 @@ body {
 
 .feature-popup:is([data-anchor-edge="top"], [data-anchor-edge="bottom"])::after { visibility: visible; }
 
+:root[data-color-scheme="dark"] {
+  --cesium-popup-background: #0f172a;
+  --cesium-popup-text: #e2e8f0;
+}
+
+.cesium-feature-popup { animation: feature-popup-appear var(--motion-enter) var(--motion-ease) backwards; }
+
+@keyframes feature-popup-appear {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
 .feature-popup h2 {
   margin: 0 28px 12px 0;
   font-size: 16px;
