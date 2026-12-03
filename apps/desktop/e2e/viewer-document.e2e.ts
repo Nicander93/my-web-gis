@@ -168,9 +168,21 @@ test('Viewer keeps an edge popup inside the viewport without panning the map', a
   expect(resized.y + resized.height).toBeLessThanOrEqual(viewport.height - 61)
 
   const dragX = viewport.width + 55, dragY = (viewport.height - 50) / 2
+  await popup.evaluate(element => {
+    const measure = element.getBoundingClientRect.bind(element)
+    element.setAttribute('data-test-layout-reads', '0')
+    element.getBoundingClientRect = () => {
+      const reads = Number(element.getAttribute('data-test-layout-reads'))
+      element.setAttribute('data-test-layout-reads', String(reads + 1))
+      return measure()
+    }
+  })
   await page.mouse.move(dragX, dragY)
   await page.mouse.down()
   await page.mouse.move(dragX - 180, dragY, { steps: 12 })
+  await expect(popup).toBeVisible()
+  expect((await popup.boundingBox())!.x).toBeGreaterThanOrEqual(11)
+  await expect(popup).toHaveAttribute('data-test-layout-reads', '0')
   await page.mouse.up()
   await expect(popup).toBeHidden({ timeout: 4000 })
 })

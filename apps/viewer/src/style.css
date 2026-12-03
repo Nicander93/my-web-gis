@@ -193,19 +193,20 @@ body {
   overflow: auto;
 }
 
-.feature-popup:is([data-anchor-edge="top"], [data-anchor-edge="bottom"])::after {
+.feature-popup::after {
   position: absolute;
-  left: var(--popup-anchor-x);
+  top: 0;
+  left: 0;
   width: 14px;
   height: 14px;
   background: var(--popup-background);
   content: "";
-  transform: translateX(-50%) rotate(45deg);
+  transform: translate(calc(var(--popup-anchor-x, 0px) - 50%), calc(var(--popup-anchor-y, 0px) - 50%)) rotate(45deg);
+  visibility: hidden;
   pointer-events: none;
 }
 
-.feature-popup[data-anchor-edge="top"]::after { top: -7px; }
-.feature-popup[data-anchor-edge="bottom"]::after { bottom: -7px; }
+.feature-popup:is([data-anchor-edge="top"], [data-anchor-edge="bottom"])::after { visibility: visible; }
 
 .feature-popup h2 {
   margin: 0 28px 12px 0;
